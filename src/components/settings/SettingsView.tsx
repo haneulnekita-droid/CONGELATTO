@@ -32,7 +32,8 @@ export const SettingsView: React.FC = () => {
   const [connecting, setConnecting] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
-  const [wipeCatalog, setWipeCatalog] = useState(false);
+  const [wipeCatalog, setWipeCatalog] = useState(true);
+  const [wipeUsersAndSettings, setWipeUsersAndSettings] = useState(true);
   const [wiping, setWiping] = useState(false);
 
   useEffect(() => {
@@ -165,16 +166,19 @@ export const SettingsView: React.FC = () => {
         actorUid: isLocalMode ? activeActorId : user!.uid,
         actorName: activeActorName,
         wipeCatalog,
+        wipeUsersAndSettings,
       });
       setResetModalOpen(false);
       setResetConfirmText('');
-      setWipeCatalog(false);
       showToast(
         isBoss && !isLocalMode
-          ? `Listo: se vaciaron ${res.deletedCloudDocs} registro(s) en la nube y los datos locales.`
-          : 'Listo: se vaciaron todos los registros locales de colaboradores.',
+          ? `Todo reiniciado desde 0: ${res.deletedCloudDocs} registro(s) borrados en la nube y en este dispositivo.`
+          : 'Todo reiniciado desde 0 en este dispositivo.',
         'success',
       );
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 900);
     } catch (err) {
       showToast(getSafeErrorMessage(err, 'No se pudieron vaciar los registros.'), 'error');
     } finally {
@@ -312,19 +316,20 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
-      {/* BOSS Danger Zone: Wipe all collaborator records */}
+      {/* BOSS Danger Zone: Wipe EVERYTHING back to 0 */}
       {canEditSettings && (
         <div className="bg-[#FEF2F2] rounded-3xl border border-[#DC2626]/25 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
             <div>
               <h3 className="text-base font-extrabold text-[#991B1B]">
-                Vaciar registros de colaboradores
+                Reiniciar TODO desde 0 (colaboradores y BOSS)
               </h3>
               <p className="text-xs text-[#991B1B]/85 mt-1 leading-relaxed">
-                Borra <strong>ventas, gastos, cajas, asistencias, solicitudes, sesiones DNI, ingresos, movimientos y fotos</strong>{' '}
+                Borra absolutamente todos los registros: <strong>ventas, gastos, cajas, asistencias, solicitudes, sesiones DNI,
+                ingresos, movimientos, auditoría, fotos, perfiles de colaboradores, configuración y catálogo</strong>{' '}
                 {isBoss && !isLocalMode ? 'en la nube y en este dispositivo' : 'en este dispositivo'}.
-                Tu cuenta BOSS y el catálogo de productos se conservan.
+                Solo mantiene tu acceso de BOSS para que sigas entrando.
               </p>
             </div>
           </div>
@@ -333,12 +338,13 @@ export const SettingsView: React.FC = () => {
             onClick={() => {
               setResetModalOpen(true);
               setResetConfirmText('');
-              setWipeCatalog(false);
+              setWipeCatalog(true);
+              setWipeUsersAndSettings(true);
             }}
             className="min-h-[46px] px-5 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
-            Vaciar todo
+            Borrar todo desde 0
           </button>
         </div>
       )}
@@ -352,25 +358,37 @@ export const SettingsView: React.FC = () => {
                 <AlertTriangle className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-lg font-extrabold text-[#991B1B]">¿Vaciar todos los registros?</h3>
+                <h3 className="text-lg font-extrabold text-[#991B1B]">¿Reiniciar TODO desde 0?</h3>
                 <p className="text-xs text-[#70452E]/75">Esta acción no se puede deshacer.</p>
               </div>
             </div>
 
             <p className="text-xs text-[#3B261C] leading-relaxed bg-[#FFF9F2] rounded-2xl p-3 border border-[#70452E]/10">
-              Se eliminarán todas las <strong>ventas, gastos, asistencias, cuadres de caja, solicitudes de eliminación,
-              sesiones de colaboradores (DNI), ingresos, movimientos, auditoría y fotos adjuntas</strong>.
+              Se eliminarán todos los registros tanto de <strong>colaboradores</strong> como del <strong>BOSS</strong>:
+              ventas, gastos, asistencias, cuadres de caja, solicitudes, sesiones DNI, ingresos, movimientos,
+              auditoría y fotos adjuntas.
             </p>
 
-            <label className="flex items-center gap-2.5 text-xs font-semibold text-[#70452E] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={wipeCatalog}
-                onChange={(e) => setWipeCatalog(e.target.checked)}
-                className="w-4 h-4 accent-[#DC2626]"
-              />
-              <span>También vaciar productos, insumos y recetas</span>
-            </label>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-[#70452E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={wipeCatalog}
+                  onChange={(e) => setWipeCatalog(e.target.checked)}
+                  className="w-4 h-4 accent-[#DC2626]"
+                />
+                <span>Borrar también productos, insumos y recetas</span>
+              </label>
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-[#70452E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={wipeUsersAndSettings}
+                  onChange={(e) => setWipeUsersAndSettings(e.target.checked)}
+                  className="w-4 h-4 accent-[#DC2626]"
+                />
+                <span>Borrar también otros usuarios y configuración</span>
+              </label>
+            </div>
 
             <div>
               <label className="block text-xs font-bold text-[#70452E] mb-1">
@@ -400,7 +418,7 @@ export const SettingsView: React.FC = () => {
                 onClick={() => void handleWipeAll()}
                 className="min-h-[44px] px-5 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold disabled:opacity-45 cursor-pointer"
               >
-                {wiping ? 'Vaciando...' : 'Sí, vaciar todo'}
+                {wiping ? 'Borrando todo...' : 'Sí, reiniciar desde 0'}
               </button>
             </div>
           </div>

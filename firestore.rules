@@ -568,7 +568,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt'])
           )
         );
-      allow delete: if false;
+      allow delete: if isBoss() && isValidId(userId) && userId != request.auth.uid;
     }
 
     match /admins/{userId} {
@@ -618,7 +618,7 @@ service cloud.firestore {
       allow update: if isBoss() && isValidId(settingId) && isValidSettings(incoming()) &&
         incoming().updatedByUid == request.auth.uid &&
         incoming().updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if isBoss() && isValidId(settingId);
     }
 
     match /products/{productId} {
