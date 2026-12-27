@@ -167,6 +167,10 @@ export function getSafeErrorMessage(err: unknown, fallback = 'Ocurrió un error 
     if (err.message.includes('Quota exceeded')) {
       return 'Se alcanzó la cuota diaria gratuita de la base de datos. Se restablece a medianoche (hora Pacífico).';
     }
+    if (err.message.includes('auth/unauthorized-domain')) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'tu dominio de Vercel';
+      return `Este dominio (${host}) aún no está autorizado en Firebase Authentication. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
     if (err.message.includes('auth/operation-not-allowed')) {
       return 'El inicio de sesión con correo y contraseña debe habilitarse en Firebase Console (Authentication → Sign-in method). Mientras tanto, puedes ingresar con Google.';
     }
