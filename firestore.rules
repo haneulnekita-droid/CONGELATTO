@@ -1,0 +1,726 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapBoss() {
+      return isVerified() && request.auth.token.email == 'haneulnekita@gmail.com';
+    }
+
+    function isBoss() {
+      return isBootstrapBoss() ||
+        (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function userProfilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasActiveProfile() {
+      return isVerified() &&
+        exists(userProfilePath()) &&
+        get(userProfilePath()).data.active == true;
+    }
+
+    function canExpenses() {
+      return isBoss() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterExpenses == true);
+    }
+
+    function canEntries() {
+      return isBoss() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterEntries == true);
+    }
+
+    function canAdjustInv() {
+      return isBoss() || (hasActiveProfile() && get(userProfilePath()).data.canAdjustInventory == true);
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(d) {
+      return d.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'active',
+          'canRegisterExpenses', 'canRegisterEntries', 'canAdjustInventory',
+          'canViewOwnSalesOnly', 'canOpenCloseCash', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'active',
+          'canRegisterExpenses', 'canRegisterEntries', 'canAdjustInventory',
+          'canViewOwnSalesOnly', 'canOpenCloseCash', 'shiftStart', 'shiftEnd',
+          'phone', 'createdAt', 'updatedAt'
+        ]) &&
+        d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128 &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100 &&
+        d.role in ['boss', 'collaborator'] &&
+        d.active is bool &&
+        d.canRegisterExpenses is bool &&
+        d.canRegisterEntries is bool &&
+        d.canAdjustInventory is bool &&
+        d.canViewOwnSalesOnly is bool &&
+        d.canOpenCloseCash is bool &&
+        optStr(d, 'shiftStart', 10) &&
+        optStr(d, 'shiftEnd', 10) &&
+        optStr(d, 'phone', 30) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(d) {
+      return d.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        d.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128 &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        d.grantedAt is timestamp;
+    }
+
+    function isValidSettings(d) {
+      return d.keys().hasAll([
+          'shopName', 'cashMode', 'defaultShiftStart', 'defaultShiftEnd',
+          'lateGraceMinutes', 'updatedAt', 'updatedByUid'
+        ]) &&
+        d.keys().hasOnly([
+          'shopName', 'cashMode', 'defaultShiftStart', 'defaultShiftEnd',
+          'lateGraceMinutes', 'yapeNumber', 'address', 'phone',
+          'catalogSeeded', 'updatedAt', 'updatedByUid'
+        ]) &&
+        d.shopName is string && d.shopName.size() >= 1 && d.shopName.size() <= 80 &&
+        d.cashMode in ['individual', 'shared'] &&
+        d.defaultShiftStart is string && d.defaultShiftStart.size() <= 10 &&
+        d.defaultShiftEnd is string && d.defaultShiftEnd.size() <= 10 &&
+        d.lateGraceMinutes is number && d.lateGraceMinutes >= 0 && d.lateGraceMinutes <= 180 &&
+        optStr(d, 'yapeNumber', 30) &&
+        optStr(d, 'address', 200) &&
+        optStr(d, 'phone', 30) &&
+        (!('catalogSeeded' in d) || d.catalogSeeded is bool) &&
+        d.updatedByUid is string && d.updatedByUid.size() <= 128 &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidProduct(d) {
+      return d.keys().hasAll([
+          'name', 'category', 'price', 'trackStock', 'stock',
+          'minStock', 'unit', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'name', 'category', 'presentation', 'price', 'internalCode',
+          'imageUrl', 'imageMediaId', 'trackStock', 'stock', 'minStock',
+          'unit', 'entryDate', 'expiryDate', 'active', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        d.category in ['PALETAS', 'CREMOLADAS', 'ADOQUINES', 'HELADOS RÁPIDOS', 'HELADOS EN CONO O VASO', 'OTROS PRODUCTOS'] &&
+        optStr(d, 'presentation', 80) &&
+        d.price is number && d.price >= 0 && d.price <= 10000 &&
+        optStr(d, 'internalCode', 40) &&
+        optStr(d, 'imageUrl', 600) &&
+        optStr(d, 'imageMediaId', 128) &&
+        d.trackStock is bool &&
+        d.stock is number && d.stock >= 0 && d.stock <= 1000000 &&
+        d.minStock is number && d.minStock >= 0 && d.minStock <= 100000 &&
+        d.unit is string && d.unit.size() >= 1 && d.unit.size() <= 30 &&
+        optStr(d, 'entryDate', 20) &&
+        optStr(d, 'expiryDate', 20) &&
+        d.active is bool &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSupply(d) {
+      return d.keys().hasAll([
+          'name', 'category', 'stock', 'unit', 'minStock', 'purchaseCost',
+          'responsibleUid', 'responsibleName', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'name', 'category', 'stock', 'unit', 'minStock', 'purchaseCost',
+          'supplier', 'entryDate', 'expiryDate', 'responsibleUid',
+          'responsibleName', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        d.category is string && d.category.size() >= 1 && d.category.size() <= 60 &&
+        d.stock is number && d.stock >= 0 && d.stock <= 10000000 &&
+        d.unit in ['kg', 'gramos', 'litros', 'mililitros', 'paquetes', 'unidades'] &&
+        d.minStock is number && d.minStock >= 0 && d.minStock <= 1000000 &&
+        d.purchaseCost is number && d.purchaseCost >= 0 && d.purchaseCost <= 100000 &&
+        optStr(d, 'supplier', 120) &&
+        optStr(d, 'entryDate', 20) &&
+        optStr(d, 'expiryDate', 20) &&
+        d.responsibleUid is string && d.responsibleUid.size() <= 128 &&
+        d.responsibleName is string && d.responsibleName.size() <= 100 &&
+        d.active is bool &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidRecipe(d) {
+      return d.keys().hasAll(['productId', 'productName', 'ingredients', 'active', 'updatedByUid', 'updatedAt']) &&
+        d.keys().hasOnly(['productId', 'productName', 'ingredients', 'active', 'updatedByUid', 'updatedAt']) &&
+        d.productId is string && isValidId(d.productId) &&
+        d.productName is string && d.productName.size() >= 1 && d.productName.size() <= 120 &&
+        d.ingredients is list && d.ingredients.size() <= 25 &&
+        (d.ingredients.size() == 0 || d.ingredients[0] is map) &&
+        d.active is bool &&
+        d.updatedByUid is string && d.updatedByUid.size() <= 128 &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSale(d) {
+      return d.keys().hasAll([
+          'code', 'dateKey', 'timeStr', 'items', 'itemCount', 'total',
+          'paymentMethod', 'cashReceived', 'changeGiven',
+          'cashierUid', 'cashierName', 'status', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'dateKey', 'timeStr', 'items', 'itemCount', 'total',
+          'paymentMethod', 'cashReceived', 'changeGiven',
+          'receiptUrl', 'receiptMediaId', 'cashierUid', 'cashierName',
+          'cashSessionId', 'status', 'voidReason', 'voidedByUid',
+          'voidedByName', 'voidedAt', 'createdAt'
+        ]) &&
+        d.code is string && d.code.size() >= 4 && d.code.size() <= 40 &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 40 &&
+        d.items[0] is map &&
+        d.itemCount is number && d.itemCount >= 1 && d.itemCount <= 5000 &&
+        d.total is number && d.total > 0 && d.total <= 100000 &&
+        d.paymentMethod in ['efectivo', 'yape'] &&
+        d.cashReceived is number && d.cashReceived >= 0 && d.cashReceived <= 100000 &&
+        d.changeGiven is number && d.changeGiven >= 0 && d.changeGiven <= 100000 &&
+        optStr(d, 'receiptUrl', 800) &&
+        optStr(d, 'receiptMediaId', 128) &&
+        d.cashierUid is string && d.cashierUid.size() <= 128 &&
+        d.cashierName is string && d.cashierName.size() <= 100 &&
+        optStr(d, 'cashSessionId', 128) &&
+        d.status in ['completada', 'anulada'] &&
+        optStr(d, 'voidReason', 300) &&
+        optStr(d, 'voidedByUid', 128) &&
+        optStr(d, 'voidedByName', 100) &&
+        optStr(d, 'voidedAt', 40) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidStockEntry(d) {
+      return d.keys().hasAll([
+          'code', 'targetType', 'targetId', 'targetName', 'quantity',
+          'unit', 'unitCost', 'totalCost', 'receivedByUid',
+          'receivedByName', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'targetType', 'targetId', 'targetName', 'quantity',
+          'unit', 'unitCost', 'totalCost', 'supplier', 'purchaseDate',
+          'expiryDate', 'paymentMethod', 'receiptUrl', 'receiptMediaId',
+          'receivedByUid', 'receivedByName', 'notes', 'linkedExpenseId',
+          'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.targetType in ['product', 'supply'] &&
+        d.targetId is string && isValidId(d.targetId) &&
+        d.targetName is string && d.targetName.size() <= 120 &&
+        d.quantity is number && d.quantity > 0 && d.quantity <= 1000000 &&
+        d.unit is string && d.unit.size() <= 30 &&
+        d.unitCost is number && d.unitCost >= 0 && d.unitCost <= 100000 &&
+        d.totalCost is number && d.totalCost >= 0 && d.totalCost <= 10000000 &&
+        optStr(d, 'supplier', 120) &&
+        optStr(d, 'purchaseDate', 20) &&
+        optStr(d, 'expiryDate', 20) &&
+        (!('paymentMethod' in d) || d.paymentMethod in ['efectivo', 'yape']) &&
+        optStr(d, 'receiptUrl', 800) &&
+        optStr(d, 'receiptMediaId', 128) &&
+        d.receivedByUid is string && d.receivedByUid.size() <= 128 &&
+        d.receivedByName is string && d.receivedByName.size() <= 100 &&
+        optStr(d, 'notes', 500) &&
+        optStr(d, 'linkedExpenseId', 128) &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidMovement(d) {
+      return d.keys().hasAll([
+          'code', 'targetType', 'targetId', 'targetName', 'movementType',
+          'previousStock', 'qtyIn', 'qtyOut', 'resultingStock', 'unit',
+          'reason', 'dateKey', 'timeStr', 'userUid', 'userName', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'targetType', 'targetId', 'targetName', 'movementType',
+          'previousStock', 'qtyIn', 'qtyOut', 'resultingStock', 'unit',
+          'reason', 'dateKey', 'timeStr', 'userUid', 'userName', 'refId', 'createdAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.targetType in ['product', 'supply'] &&
+        d.targetId is string && isValidId(d.targetId) &&
+        d.targetName is string && d.targetName.size() <= 120 &&
+        d.movementType in ['entrada', 'salida', 'venta', 'consumo', 'ajuste', 'vencido', 'baja', 'devolucion'] &&
+        d.previousStock is number &&
+        d.qtyIn is number && d.qtyIn >= 0 &&
+        d.qtyOut is number && d.qtyOut >= 0 &&
+        d.resultingStock is number && d.resultingStock >= 0 &&
+        d.unit is string && d.unit.size() <= 30 &&
+        d.reason is string && d.reason.size() <= 300 &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.userUid is string && d.userUid.size() <= 128 &&
+        d.userName is string && d.userName.size() <= 100 &&
+        optStr(d, 'refId', 128) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidExpense(d) {
+      return d.keys().hasAll([
+          'code', 'concept', 'category', 'amount', 'dateKey', 'timeStr',
+          'paymentMethod', 'isInventoryPurchase', 'responsibleUid',
+          'responsibleName', 'status', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'concept', 'category', 'description', 'quantity', 'amount',
+          'dateKey', 'timeStr', 'paymentMethod', 'isInventoryPurchase',
+          'linkedEntryId', 'cashSessionId', 'receiptUrl', 'receiptMediaId',
+          'responsibleUid', 'responsibleName', 'notes', 'status',
+          'voidReason', 'voidedByUid', 'voidedByName', 'voidedAt', 'createdAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.concept is string && d.concept.size() >= 1 && d.concept.size() <= 120 &&
+        d.category in ['Compra de insumos', 'Materiales', 'Transporte', 'Limpieza', 'Mantenimiento', 'Servicios', 'Otros gastos'] &&
+        optStr(d, 'description', 400) &&
+        optNum(d, 'quantity') &&
+        d.amount is number && d.amount >= 0 && d.amount <= 1000000 &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.paymentMethod in ['efectivo', 'yape'] &&
+        d.isInventoryPurchase is bool &&
+        optStr(d, 'linkedEntryId', 128) &&
+        optStr(d, 'cashSessionId', 128) &&
+        optStr(d, 'receiptUrl', 800) &&
+        optStr(d, 'receiptMediaId', 128) &&
+        d.responsibleUid is string && d.responsibleUid.size() <= 128 &&
+        d.responsibleName is string && d.responsibleName.size() <= 100 &&
+        optStr(d, 'notes', 400) &&
+        d.status in ['activo', 'anulado'] &&
+        optStr(d, 'voidReason', 300) &&
+        optStr(d, 'voidedByUid', 128) &&
+        optStr(d, 'voidedByName', 100) &&
+        optStr(d, 'voidedAt', 40) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidCashSession(d) {
+      return d.keys().hasAll([
+          'code', 'mode', 'dateKey', 'collaboratorUid', 'collaboratorName',
+          'openedByUid', 'openedByName', 'openedAtStr', 'openingAmount',
+          'cashSales', 'yapeSales', 'salesCount', 'cashExpenses', 'yapeExpenses',
+          'withdrawals', 'cashHandovers', 'expectedCash', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'mode', 'dateKey', 'collaboratorUid', 'collaboratorName',
+          'openedByUid', 'openedByName', 'openedAtStr', 'closedAtStr',
+          'openingAmount', 'cashSales', 'yapeSales', 'salesCount',
+          'cashExpenses', 'yapeExpenses', 'withdrawals', 'cashHandovers',
+          'expectedCash', 'countedCash', 'difference', 'differenceExplanation',
+          'closingPhotoUrl', 'closingMediaId', 'status', 'reviewNote',
+          'reviewedByUid', 'reviewedByName', 'reviewedAtStr', 'adjustments',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.mode in ['individual', 'shared'] &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.collaboratorUid is string && d.collaboratorUid.size() <= 128 &&
+        d.collaboratorName is string && d.collaboratorName.size() <= 100 &&
+        d.openedByUid is string && d.openedByUid.size() <= 128 &&
+        d.openedByName is string && d.openedByName.size() <= 100 &&
+        d.openedAtStr is string && d.openedAtStr.size() <= 12 &&
+        optStr(d, 'closedAtStr', 12) &&
+        d.openingAmount is number && d.openingAmount >= 0 &&
+        d.cashSales is number && d.cashSales >= 0 &&
+        d.yapeSales is number && d.yapeSales >= 0 &&
+        d.salesCount is number && d.salesCount >= 0 &&
+        d.cashExpenses is number && d.cashExpenses >= 0 &&
+        d.yapeExpenses is number && d.yapeExpenses >= 0 &&
+        d.withdrawals is number && d.withdrawals >= 0 &&
+        d.cashHandovers is number && d.cashHandovers >= 0 &&
+        d.expectedCash is number &&
+        optNum(d, 'countedCash') &&
+        optNum(d, 'difference') &&
+        optStr(d, 'differenceExplanation', 500) &&
+        optStr(d, 'closingPhotoUrl', 800) &&
+        optStr(d, 'closingMediaId', 128) &&
+        d.status in ['abierta', 'pendiente', 'aprobado', 'observado', 'requiere_aclaracion'] &&
+        optStr(d, 'reviewNote', 400) &&
+        optStr(d, 'reviewedByUid', 128) &&
+        optStr(d, 'reviewedByName', 100) &&
+        optStr(d, 'reviewedAtStr', 40) &&
+        (!('adjustments' in d) || (d.adjustments is list && d.adjustments.size() <= 20 && (d.adjustments.size() == 0 || d.adjustments[0] is map))) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(d) {
+      return d.keys().hasAll(['dateKey', 'userUid', 'userName', 'status', 'isLate', 'lateMinutes', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly([
+          'dateKey', 'userUid', 'userName', 'checkInTime', 'checkInIso',
+          'checkInPhotoUrl', 'checkInMediaId', 'checkOutTime', 'checkOutIso',
+          'checkOutPhotoUrl', 'checkOutMediaId', 'workedMinutes', 'status',
+          'isLate', 'lateMinutes', 'correctionNote', 'correctedByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.userUid is string && d.userUid.size() <= 128 &&
+        d.userName is string && d.userName.size() <= 100 &&
+        optStr(d, 'checkInTime', 12) &&
+        optStr(d, 'checkInIso', 40) &&
+        optStr(d, 'checkInPhotoUrl', 800) &&
+        optStr(d, 'checkInMediaId', 128) &&
+        optStr(d, 'checkOutTime', 12) &&
+        optStr(d, 'checkOutIso', 40) &&
+        optStr(d, 'checkOutPhotoUrl', 800) &&
+        optStr(d, 'checkOutMediaId', 128) &&
+        optNum(d, 'workedMinutes') &&
+        d.status in ['pendiente_salida', 'asistio', 'inasistencia', 'falta_registro'] &&
+        d.isLate is bool &&
+        d.lateMinutes is number && d.lateMinutes >= 0 && d.lateMinutes <= 1440 &&
+        optStr(d, 'correctionNote', 400) &&
+        optStr(d, 'correctedByUid', 128) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll([
+          'code', 'operationType', 'module', 'entityId', 'summary',
+          'userUid', 'userName', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'operationType', 'module', 'entityId', 'summary',
+          'reason', 'userUid', 'userName', 'userEmail', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.operationType is string && d.operationType.size() <= 40 &&
+        d.module is string && d.module.size() <= 40 &&
+        d.entityId is string && d.entityId.size() <= 128 &&
+        d.summary is string && d.summary.size() <= 300 &&
+        optStr(d, 'reason', 400) &&
+        d.userUid is string && d.userUid.size() <= 128 &&
+        d.userName is string && d.userName.size() <= 100 &&
+        optStr(d, 'userEmail', 160) &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidMediaBlob(d) {
+      return d.keys().hasAll(['ownerUid', 'purpose', 'mimeType', 'dataUrl', 'createdAt']) &&
+        d.keys().hasOnly(['ownerUid', 'purpose', 'mimeType', 'dataUrl', 'createdAt']) &&
+        d.ownerUid is string && d.ownerUid.size() <= 128 &&
+        d.purpose in ['yape', 'receipt', 'attendance', 'cash', 'product'] &&
+        d.mimeType is string && d.mimeType.size() <= 50 &&
+        d.dataUrl is string && d.dataUrl.size() >= 10 && d.dataUrl.size() <= 450000 &&
+        d.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collections
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBoss());
+      allow list: if isBoss();
+      allow create: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isBoss() ||
+          (
+            isOwner(userId) &&
+            incoming().uid == request.auth.uid &&
+            incoming().role == 'collaborator' &&
+            incoming().active == true &&
+            incoming().canRegisterExpenses == false &&
+            incoming().canRegisterEntries == false &&
+            incoming().canAdjustInventory == false &&
+            incoming().canViewOwnSalesOnly == true &&
+            incoming().canOpenCloseCash == true
+          )
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isBoss() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBoss());
+      allow list: if isBoss();
+      allow create: if isVerified() && isValidId(userId) && isValidAdminRecord(incoming()) &&
+        incoming().grantedAt == request.time &&
+        (isBoss() || (isBootstrapBoss() && isOwner(userId) && incoming().uid == request.auth.uid));
+      allow update: if false;
+      allow delete: if isBoss() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn() && isBoss();
+      allow create: if isBoss() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isBoss() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (isBoss() || hasActiveProfile());
+      allow list: if isBoss() || (hasActiveProfile() && (existing().active == true || existing().active == false));
+      allow create: if isBoss() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isBoss() ||
+          (
+            hasActiveProfile() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
+          )
+        );
+      allow delete: if isBoss() && isValidId(productId);
+    }
+
+    match /supplies/{supplyId} {
+      allow get: if isValidId(supplyId) && (isBoss() || hasActiveProfile());
+      allow list: if isBoss() || (hasActiveProfile() && (existing().active == true || existing().active == false));
+      allow create: if isBoss() && isValidId(supplyId) && isValidSupply(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(supplyId) && isValidSupply(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isBoss() ||
+          (
+            (canEntries() || canAdjustInv() || hasActiveProfile()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'entryDate', 'expiryDate', 'updatedAt'])
+          )
+        );
+      allow delete: if isBoss() && isValidId(supplyId);
+    }
+
+    match /recipes/{recipeId} {
+      allow get: if isValidId(recipeId) && (isBoss() || hasActiveProfile());
+      allow list: if isBoss() || (hasActiveProfile() && (existing().active == true || existing().active == false));
+      allow create: if isBoss() && isValidId(recipeId) && isValidRecipe(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isBoss() && isValidId(recipeId) && isValidRecipe(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isBoss() && isValidId(recipeId);
+    }
+
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && (isBoss() || (isSignedIn() && existing().cashierUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().cashierUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(saleId) && isValidSale(incoming()) &&
+        (isBoss() || hasActiveProfile()) &&
+        incoming().cashierUid == request.auth.uid &&
+        incoming().status == 'completada' &&
+        incoming().createdAt == request.time &&
+        (
+          (incoming().paymentMethod == 'efectivo' && incoming().cashReceived >= incoming().total) ||
+          (
+            incoming().paymentMethod == 'yape' &&
+            (
+              (('receiptUrl' in incoming()) && incoming().receiptUrl.size() >= 10) ||
+              (('receiptMediaId' in incoming()) && incoming().receiptMediaId.size() >= 4)
+            )
+          )
+        );
+      allow update: if isBoss() && isValidId(saleId) && isValidSale(incoming()) &&
+        incoming().cashierUid == existing().cashierUid &&
+        incoming().total == existing().total &&
+        incoming().paymentMethod == existing().paymentMethod &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'completada' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'voidReason', 'voidedByUid', 'voidedByName', 'voidedAt']) &&
+        incoming().status == 'anulada' &&
+        incoming().voidedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /stock_entries/{entryId} {
+      allow get: if isValidId(entryId) && (isBoss() || (isSignedIn() && existing().receivedByUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().receivedByUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(entryId) && isValidStockEntry(incoming()) &&
+        canEntries() &&
+        incoming().receivedByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /inventory_movements/{movementId} {
+      allow get: if isValidId(movementId) && (isBoss() || (isSignedIn() && existing().userUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().userUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(movementId) && isValidMovement(incoming()) &&
+        (isBoss() || hasActiveProfile()) &&
+        incoming().userUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && (isBoss() || (isSignedIn() && existing().responsibleUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().responsibleUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(expenseId) && isValidExpense(incoming()) &&
+        (isBoss() || canExpenses() || (incoming().isInventoryPurchase == true && canEntries())) &&
+        incoming().responsibleUid == request.auth.uid &&
+        incoming().status == 'activo' &&
+        incoming().createdAt == request.time;
+      allow update: if isBoss() && isValidId(expenseId) && isValidExpense(incoming()) &&
+        incoming().responsibleUid == existing().responsibleUid &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'activo' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'voidReason', 'voidedByUid', 'voidedByName', 'voidedAt']) &&
+        incoming().status == 'anulado' &&
+        incoming().voidedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /cash_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (isBoss() || (isSignedIn() && existing().collaboratorUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && (existing().collaboratorUid == request.auth.uid || existing().mode == 'shared'));
+      allow create: if isVerified() && isValidId(sessionId) && isValidCashSession(incoming()) &&
+        (isBoss() || hasActiveProfile()) &&
+        (isBoss() || incoming().collaboratorUid == request.auth.uid) &&
+        incoming().openedByUid == request.auth.uid &&
+        incoming().status == 'abierta' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(sessionId) && isValidCashSession(incoming()) &&
+        incoming().collaboratorUid == existing().collaboratorUid &&
+        incoming().openedByUid == existing().openedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isBoss() ||
+          (
+            existing().status == 'abierta' &&
+            (existing().collaboratorUid == request.auth.uid || existing().mode == 'shared') &&
+            incoming().status in ['abierta', 'pendiente'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'cashSales', 'yapeSales', 'salesCount', 'cashExpenses', 'yapeExpenses',
+              'withdrawals', 'cashHandovers', 'expectedCash', 'countedCash',
+              'difference', 'differenceExplanation', 'closingPhotoUrl', 'closingMediaId',
+              'closedAtStr', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /attendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && (isBoss() || (isSignedIn() && existing().userUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().userUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+        (isBoss() || hasActiveProfile()) &&
+        incoming().userUid == request.auth.uid &&
+        incoming().status == 'pendiente_salida' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+        incoming().userUid == existing().userUid &&
+        incoming().dateKey == existing().dateKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isBoss() ||
+          (
+            existing().userUid == request.auth.uid &&
+            existing().status == 'pendiente_salida' &&
+            incoming().status == 'asistio' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'checkOutTime', 'checkOutIso', 'checkOutPhotoUrl', 'checkOutMediaId',
+              'workedMinutes', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isBoss();
+      allow list: if isBoss();
+      allow create: if isVerified() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        (isBoss() || hasActiveProfile()) &&
+        incoming().userUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId) && isSignedIn() && (
+        isBoss() ||
+        existing().ownerUid == request.auth.uid ||
+        existing().purpose == 'product'
+      );
+      allow list: if false;
+      allow create: if isVerified() && isValidId(mediaId) && isValidMediaBlob(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

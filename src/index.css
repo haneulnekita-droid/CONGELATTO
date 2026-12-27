@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cg-pink: #F27D9E;
+  --color-cg-pink-dark: #D95980;
+  --color-cg-pink-soft: #FDEEF2;
+  --color-cg-teal: #55B8AE;
+  --color-cg-teal-dark: #379187;
+  --color-cg-teal-soft: #EAF7F5;
+  --color-cg-cream: #FFF5E9;
+  --color-cg-canvas: #FFF9F2;
+  --color-cg-lilac: #A77AB4;
+  --color-cg-lilac-soft: #F5EFF7;
+  --color-cg-choco: #70452E;
+  --color-cg-choco-deep: #3B261C;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #FFF9F2;
+    color: #3B261C;
+    overflow-x: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Smooth subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(112, 69, 46, 0.18);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(112, 69, 46, 0.32);
+}
+
+@keyframes conito-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes conito-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-conito-float {
+  animation: conito-float 3.8s ease-in-out infinite;
+}
+
+.animate-conito-pop {
+  animation: conito-pop 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes wiggle-soft {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-3deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+
+.animate-wiggle-soft:hover {
+  animation: wiggle-soft 420ms ease-in-out;
+}
+
+/* Soft pastel ice-cream sprinkle backdrop */
+.bg-cream-sprinkles {
+  background-color: #FFF9F2;
+  background-image:
+    radial-gradient(circle at 18px 22px, rgba(242, 125, 158, 0.14) 2.5px, transparent 3px),
+    radial-gradient(circle at 74px 48px, rgba(85, 184, 174, 0.14) 2.5px, transparent 3px),
+    radial-gradient(circle at 46px 82px, rgba(167, 122, 180, 0.11) 2px, transparent 2.5px),
+    radial-gradient(circle at 104px 16px, rgba(224, 159, 62, 0.12) 2px, transparent 2.5px);
+  background-size: 120px 104px;
+}
+
+/* Tactile friendly press feedback for interactive tiles and buttons */
+.card-pop {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.card-pop:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -10px rgba(112, 69, 46, 0.22);
+}
+
+.card-pop:active {
+  transform: translateY(0px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

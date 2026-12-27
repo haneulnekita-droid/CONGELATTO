@@ -1,0 +1,6 @@
+{
+  "name": "CONGELATTO - Gestión Integral",
+  "description": "Sistema administrativo integral para heladería artesanal CONGELATTO: ventas POS, efectivo y Yape con comprobante, inventario, ingresos, recetas, alertas, gastos, cuadre de caja, asistencia con foto, reportes Excel/PDF y sincronización en tiempo real.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
