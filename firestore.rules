@@ -48,18 +48,37 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(request.auth.uid);
     }
 
+    function workerSessionPath() {
+      return /databases/$(database)/documents/worker_sessions/$(request.auth.uid);
+    }
+
+    function isAnonymousWorker() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'anonymous' &&
+        exists(workerSessionPath()) &&
+        get(workerSessionPath()).data.active == true;
+    }
+
+    function isVerifiedOrWorker() {
+      return isVerified() || isAnonymousWorker();
+    }
+
     function hasActiveProfile() {
       return isVerified() &&
         exists(userProfilePath()) &&
         get(userProfilePath()).data.active == true;
     }
 
+    function canOperate() {
+      return isBoss() || hasActiveProfile() || isAnonymousWorker();
+    }
+
     function canExpenses() {
-      return isBoss() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterExpenses == true);
+      return isBoss() || isAnonymousWorker() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterExpenses == true);
     }
 
     function canEntries() {
-      return isBoss() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterEntries == true);
+      return isBoss() || isAnonymousWorker() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterEntries == true);
     }
 
     function canAdjustInv() {
@@ -459,6 +478,62 @@ service cloud.firestore {
         d.createdAt is timestamp;
     }
 
+    function isValidWorkerSession(d) {
+      return d.keys().hasAll([
+          'uid', 'displayName', 'dni', 'color', 'flavorName',
+          'active', 'dateKey', 'createdAt', 'lastSeenAt'
+        ]) &&
+        d.keys().hasOnly([
+          'uid', 'displayName', 'dni', 'color', 'flavorName',
+          'active', 'dateKey', 'createdAt', 'lastSeenAt'
+        ]) &&
+        d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128 &&
+        d.displayName is string && d.displayName.size() >= 2 && d.displayName.size() <= 100 &&
+        d.dni is string && d.dni.size() == 8 && d.dni.matches('^[0-9]{8}$') &&
+        d.color is string && d.color.size() >= 4 && d.color.size() <= 16 &&
+        d.flavorName is string && d.flavorName.size() >= 1 && d.flavorName.size() <= 40 &&
+        d.active is bool &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.createdAt is timestamp &&
+        d.lastSeenAt is timestamp;
+    }
+
+    function isValidDeletionRequest(d) {
+      return d.keys().hasAll([
+          'code', 'targetCollection', 'targetId', 'targetCode',
+          'targetSummary', 'targetAmount', 'reason',
+          'requestedByUid', 'requestedByName', 'status',
+          'dateKey', 'timeStr', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'targetCollection', 'targetId', 'targetCode',
+          'targetSummary', 'targetAmount', 'targetPaymentMethod', 'reason',
+          'requestedByUid', 'requestedByName', 'requestedByDni', 'status',
+          'reviewedByUid', 'reviewedByName', 'reviewNote', 'reviewedAtStr',
+          'dateKey', 'timeStr', 'createdAt', 'updatedAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.targetCollection in ['sales', 'expenses'] &&
+        d.targetId is string && isValidId(d.targetId) &&
+        d.targetCode is string && d.targetCode.size() <= 40 &&
+        d.targetSummary is string && d.targetSummary.size() <= 300 &&
+        d.targetAmount is number && d.targetAmount >= 0 && d.targetAmount <= 1000000 &&
+        (!('targetPaymentMethod' in d) || d.targetPaymentMethod in ['efectivo', 'yape']) &&
+        d.reason is string && d.reason.size() >= 3 && d.reason.size() <= 400 &&
+        d.requestedByUid is string && d.requestedByUid.size() >= 1 && d.requestedByUid.size() <= 128 &&
+        d.requestedByName is string && d.requestedByName.size() >= 1 && d.requestedByName.size() <= 100 &&
+        optStr(d, 'requestedByDni', 8) &&
+        d.status in ['pendiente', 'aprobada', 'rechazada'] &&
+        optStr(d, 'reviewedByUid', 128) &&
+        optStr(d, 'reviewedByName', 100) &&
+        optStr(d, 'reviewNote', 400) &&
+        optStr(d, 'reviewedAtStr', 40) &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collections
     // -------------------------------------------------------------------------
@@ -506,6 +581,34 @@ service cloud.firestore {
       allow delete: if isBoss() && isValidId(userId) && userId != request.auth.uid;
     }
 
+    match /worker_sessions/{workerId} {
+      allow get: if isValidId(workerId) && (isOwner(workerId) || isBoss());
+      allow list: if isBoss();
+      allow create: if isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'anonymous' &&
+        isValidId(workerId) &&
+        isOwner(workerId) &&
+        isValidWorkerSession(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().active == true &&
+        incoming().createdAt == request.time &&
+        incoming().lastSeenAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(workerId) &&
+        isValidWorkerSession(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastSeenAt == request.time &&
+        (
+          isBoss() ||
+          (
+            isOwner(workerId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'dni', 'color', 'flavorName', 'dateKey', 'lastSeenAt'])
+          )
+        );
+      allow delete: if isBoss() && isValidId(workerId);
+    }
+
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && isSignedIn();
       allow list: if isSignedIn() && isBoss();
@@ -519,20 +622,20 @@ service cloud.firestore {
     }
 
     match /products/{productId} {
-      allow get: if isValidId(productId) && (isBoss() || hasActiveProfile());
-      allow list: if isBoss() || (hasActiveProfile() && (existing().active == true || existing().active == false));
+      allow get: if isValidId(productId) && canOperate();
+      allow list: if isBoss() || (canOperate() && (existing().active == true || existing().active == false));
       allow create: if isBoss() && isValidId(productId) && isValidProduct(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(productId) && isValidProduct(incoming()) &&
+      allow update: if isVerifiedOrWorker() && isValidId(productId) && isValidProduct(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
           isBoss() ||
           (
-            hasActiveProfile() &&
+            canOperate() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
           )
         );
@@ -540,18 +643,18 @@ service cloud.firestore {
     }
 
     match /supplies/{supplyId} {
-      allow get: if isValidId(supplyId) && (isBoss() || hasActiveProfile());
-      allow list: if isBoss() || (hasActiveProfile() && (existing().active == true || existing().active == false));
+      allow get: if isValidId(supplyId) && canOperate();
+      allow list: if isBoss() || (canOperate() && (existing().active == true || existing().active == false));
       allow create: if isBoss() && isValidId(supplyId) && isValidSupply(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(supplyId) && isValidSupply(incoming()) &&
+      allow update: if isVerifiedOrWorker() && isValidId(supplyId) && isValidSupply(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
           isBoss() ||
           (
-            (canEntries() || canAdjustInv() || hasActiveProfile()) &&
+            canOperate() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'entryDate', 'expiryDate', 'updatedAt'])
           )
         );
@@ -559,8 +662,8 @@ service cloud.firestore {
     }
 
     match /recipes/{recipeId} {
-      allow get: if isValidId(recipeId) && (isBoss() || hasActiveProfile());
-      allow list: if isBoss() || (hasActiveProfile() && (existing().active == true || existing().active == false));
+      allow get: if isValidId(recipeId) && canOperate();
+      allow list: if isBoss() || (canOperate() && (existing().active == true || existing().active == false));
       allow create: if isBoss() && isValidId(recipeId) && isValidRecipe(incoming()) &&
         incoming().updatedByUid == request.auth.uid &&
         incoming().updatedAt == request.time;
@@ -573,8 +676,8 @@ service cloud.firestore {
     match /sales/{saleId} {
       allow get: if isValidId(saleId) && (isBoss() || (isSignedIn() && existing().cashierUid == request.auth.uid));
       allow list: if isBoss() || (isSignedIn() && existing().cashierUid == request.auth.uid);
-      allow create: if isVerified() && isValidId(saleId) && isValidSale(incoming()) &&
-        (isBoss() || hasActiveProfile()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(saleId) && isValidSale(incoming()) &&
+        canOperate() &&
         incoming().cashierUid == request.auth.uid &&
         incoming().status == 'completada' &&
         incoming().createdAt == request.time &&
@@ -597,33 +700,35 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'voidReason', 'voidedByUid', 'voidedByName', 'voidedAt']) &&
         incoming().status == 'anulada' &&
         incoming().voidedByUid == request.auth.uid;
-      allow delete: if false;
+      allow delete: if isBoss() && isValidId(saleId);
     }
 
     match /stock_entries/{entryId} {
       allow get: if isValidId(entryId) && (isBoss() || (isSignedIn() && existing().receivedByUid == request.auth.uid));
       allow list: if isBoss() || (isSignedIn() && existing().receivedByUid == request.auth.uid);
-      allow create: if isVerified() && isValidId(entryId) && isValidStockEntry(incoming()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(entryId) && isValidStockEntry(incoming()) &&
         canEntries() &&
         incoming().receivedByUid == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isBoss() && isValidId(entryId);
     }
 
     match /inventory_movements/{movementId} {
       allow get: if isValidId(movementId) && (isBoss() || (isSignedIn() && existing().userUid == request.auth.uid));
       allow list: if isBoss() || (isSignedIn() && existing().userUid == request.auth.uid);
-      allow create: if isVerified() && isValidId(movementId) && isValidMovement(incoming()) &&
-        (isBoss() || hasActiveProfile()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(movementId) && isValidMovement(incoming()) &&
+        canOperate() &&
         incoming().userUid == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isBoss() && isValidId(movementId);
     }
 
     match /expenses/{expenseId} {
       allow get: if isValidId(expenseId) && (isBoss() || (isSignedIn() && existing().responsibleUid == request.auth.uid));
       allow list: if isBoss() || (isSignedIn() && existing().responsibleUid == request.auth.uid);
-      allow create: if isVerified() && isValidId(expenseId) && isValidExpense(incoming()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(expenseId) && isValidExpense(incoming()) &&
         (isBoss() || canExpenses() || (incoming().isInventoryPurchase == true && canEntries())) &&
         incoming().responsibleUid == request.auth.uid &&
         incoming().status == 'activo' &&
@@ -636,20 +741,20 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'voidReason', 'voidedByUid', 'voidedByName', 'voidedAt']) &&
         incoming().status == 'anulado' &&
         incoming().voidedByUid == request.auth.uid;
-      allow delete: if false;
+      allow delete: if isBoss() && isValidId(expenseId);
     }
 
     match /cash_sessions/{sessionId} {
       allow get: if isValidId(sessionId) && (isBoss() || (isSignedIn() && existing().collaboratorUid == request.auth.uid));
       allow list: if isBoss() || (isSignedIn() && (existing().collaboratorUid == request.auth.uid || existing().mode == 'shared'));
-      allow create: if isVerified() && isValidId(sessionId) && isValidCashSession(incoming()) &&
-        (isBoss() || hasActiveProfile()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(sessionId) && isValidCashSession(incoming()) &&
+        canOperate() &&
         (isBoss() || incoming().collaboratorUid == request.auth.uid) &&
         incoming().openedByUid == request.auth.uid &&
         incoming().status == 'abierta' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(sessionId) && isValidCashSession(incoming()) &&
+      allow update: if isVerifiedOrWorker() && isValidId(sessionId) && isValidCashSession(incoming()) &&
         incoming().collaboratorUid == existing().collaboratorUid &&
         incoming().openedByUid == existing().openedByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -668,19 +773,19 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if false;
+      allow delete: if isBoss() && isValidId(sessionId);
     }
 
     match /attendance/{attendanceId} {
       allow get: if isValidId(attendanceId) && (isBoss() || (isSignedIn() && existing().userUid == request.auth.uid));
       allow list: if isBoss() || (isSignedIn() && existing().userUid == request.auth.uid);
-      allow create: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
-        (isBoss() || hasActiveProfile()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+        canOperate() &&
         incoming().userUid == request.auth.uid &&
         incoming().status == 'pendiente_salida' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+      allow update: if isVerifiedOrWorker() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
         incoming().userUid == existing().userUid &&
         incoming().dateKey == existing().dateKey &&
         incoming().createdAt == existing().createdAt &&
@@ -697,17 +802,42 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if false;
+      allow delete: if isBoss() && isValidId(attendanceId);
+    }
+
+    match /deletion_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isBoss() || (isSignedIn() && existing().requestedByUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().requestedByUid == request.auth.uid);
+      allow create: if isVerifiedOrWorker() && isValidId(requestId) && isValidDeletionRequest(incoming()) &&
+        canOperate() &&
+        incoming().requestedByUid == request.auth.uid &&
+        incoming().status == 'pendiente' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isBoss() && isValidId(requestId) && isValidDeletionRequest(incoming()) &&
+        incoming().requestedByUid == existing().requestedByUid &&
+        incoming().targetId == existing().targetId &&
+        incoming().targetCollection == existing().targetCollection &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pendiente' &&
+        incoming().status in ['aprobada', 'rechazada'] &&
+        incoming().reviewedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'reviewedAtStr', 'updatedAt'
+        ]);
+      allow delete: if isBoss() && isValidId(requestId);
     }
 
     match /audit_logs/{logId} {
       allow get: if isValidId(logId) && isBoss();
       allow list: if isBoss();
-      allow create: if isVerified() && isValidId(logId) && isValidAuditLog(incoming()) &&
-        (isBoss() || hasActiveProfile()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        canOperate() &&
         incoming().userUid == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isBoss() && isValidId(logId);
     }
 
     match /media/{mediaId} {
@@ -717,10 +847,11 @@ service cloud.firestore {
         existing().purpose == 'product'
       );
       allow list: if false;
-      allow create: if isVerified() && isValidId(mediaId) && isValidMediaBlob(incoming()) &&
+      allow create: if isVerifiedOrWorker() && isValidId(mediaId) && isValidMediaBlob(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isBoss() && isValidId(mediaId);
     }
   }
 }

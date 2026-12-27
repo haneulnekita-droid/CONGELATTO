@@ -24,7 +24,7 @@ import {
   type AppSection,
   type DailyWorker,
 } from '../../types/index.ts';
-import { useAuth } from '../../context/AuthContext.tsx';
+import { cleanDniInput, useAuth } from '../../context/AuthContext.tsx';
 import { PWAInstallButton } from '../common/EvidenceComponents.tsx';
 import { ConitoAvatar, ConitoHeroMascot } from '../common/ConitoGuide.tsx';
 
@@ -37,20 +37,22 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
     user,
     needsEmailVerification,
     recentWorkers,
-    enterQuickShift,
+    enterWithNameAndDni,
     refreshProfile,
     resendVerification,
     signOutUser,
   } = useAuth();
 
-  // Primary panel toggle: name-only daily check-in vs cloud/admin account
+  // Primary panel toggle: name+DNI daily check-in vs cloud/admin account
   const [view, setView] = useState<'nombre' | 'nube'>('nombre');
 
-  // Interactive 2-step daily name flow
+  // Interactive 2-step daily name + DNI flow
   const [step, setStep] = useState<1 | 2>(1);
   const [nameInput, setNameInput] = useState('');
+  const [dniInput, setDniInput] = useState('');
   const [selectedColor, setSelectedColor] = useState(WORKER_COLORS[0]);
   const [nameError, setNameError] = useState('');
+  const [enteringWorker, setEnteringWorker] = useState(false);
 
   // Cloud / email auth
   const [showEmailForm, setShowEmailForm] = useState(false);
@@ -145,8 +147,13 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
   const handleContinueStep1 = (e?: React.FormEvent) => {
     e?.preventDefault();
     const clean = nameInput.trim();
+    const cleanDni = cleanDniInput(dniInput);
     if (clean.length < 2) {
       setNameError('Escribe tu nombre para empezar (mínimo 2 letras).');
+      return;
+    }
+    if (!/^\d{8}$/.test(cleanDni)) {
+      setNameError('Ingresa tu DNI completo de 8 dígitos numéricos (sin espacios ni letras).');
       return;
     }
     setNameError('');
@@ -155,21 +162,41 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
 
   const handlePickRecent = (w: DailyWorker) => {
     setNameInput(w.name);
+    const savedDni = w.dni ? cleanDniInput(w.dni) : '';
+    setDniInput(savedDni);
     const matched = WORKER_COLORS.find((c) => c.hex === w.color) ?? WORKER_COLORS[0];
     setSelectedColor(matched);
     setNameError('');
-    setStep(2);
+    if (/^\d{8}$/.test(savedDni)) {
+      setStep(2);
+    } else {
+      setNameError('Completa tu DNI de 8 dígitos para sincronizar en la nube con el BOSS.');
+    }
   };
 
-  const handleEnterApp = (section: AppSection) => {
+  const handleEnterApp = async (section: AppSection) => {
     const clean = nameInput.trim();
+    const cleanDni = cleanDniInput(dniInput);
     if (clean.length < 2) {
       setStep(1);
       setNameError('Escribe tu nombre para continuar.');
       return;
     }
-    enterQuickShift(clean, selectedColor.hex, selectedColor.flavorName);
-    onQuickStart?.(section);
+    if (!/^\d{8}$/.test(cleanDni)) {
+      setStep(1);
+      setNameError('Ingresa un DNI válido de 8 dígitos.');
+      return;
+    }
+    setEnteringWorker(true);
+    setNameError('');
+    try {
+      await enterWithNameAndDni(clean, cleanDni, selectedColor.hex, selectedColor.flavorName);
+      onQuickStart?.(section);
+    } catch (err) {
+      setNameError(getSafeErrorMessage(err, 'No se pudo iniciar tu turno.'));
+    } finally {
+      setEnteringWorker(false);
+    }
   };
 
   const handleGoogle = async () => {
@@ -246,9 +273,9 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                 {view === 'nube'
                   ? '¡Hola, BOSS! Conecta Google para ver todas las ventas, cajas y fotos desde cualquier celular.'
                   : step === 1
-                    ? nameInput.trim().length >= 2
-                      ? `¡Qué lindo nombre, ${nameInput.trim()}! Toca Continuar y empezamos.`
-                      : '¡Hola! Soy Conito. Escribe tu nombre y elige tu sabor para empezar tu turno.'
+                    ? nameInput.trim().length >= 2 && dniInput.length === 8
+                      ? `¡Genial, ${nameInput.trim()}! Toca Continuar y todo se guardará en automático.`
+                      : '¡Hola! Soy Conito. Solo pon tu nombre y DNI (sin correo) para que todo se suba en vivo.'
                     : `¡Listo, ${nameInput.trim()}! Primero marca tu entrada con foto. ¡Yo te recuerdo marcar tu salida!`}
               </p>
             </div>
@@ -313,40 +340,73 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                   </div>
                   <div>
                     <h2 className="text-xl sm:text-2xl font-extrabold text-[#3B261C]">
-                      ¿Cómo te llamas hoy?
+                      ¡Registra tu turno rápido!
                     </h2>
                     <p className="text-sm text-[#70452E]/75 mt-0.5">
-                      No necesitas correo ni contraseña. Escribe tu nombre y Conito te guiará paso a paso.
+                      Sin correo ni contraseña. Solo tu <strong>nombre y DNI</strong> para que tus ventas suban automático en vivo.
                     </p>
                   </div>
                 </div>
 
-                {/* Live Avatar + Name Input */}
-                <div className="flex items-center gap-3.5">
-                  <div
-                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-white font-extrabold text-2xl flex items-center justify-center shrink-0 transition-all shadow-xs"
-                    style={{ backgroundColor: selectedColor.hex }}
-                    aria-hidden="true"
-                  >
-                    {previewInitial}
+                {/* Live Avatar + Name & DNI Inputs */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3.5">
+                    <div
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-white font-extrabold text-2xl flex items-center justify-center shrink-0 transition-all shadow-xs"
+                      style={{ backgroundColor: selectedColor.hex }}
+                      aria-hidden="true"
+                    >
+                      {previewInitial}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <label htmlFor="daily-worker-name" className="block text-xs font-bold text-[#70452E] mb-1">
+                        Tu nombre *
+                      </label>
+                      <input
+                        id="daily-worker-name"
+                        type="text"
+                        value={nameInput}
+                        onChange={(e) => {
+                          setNameInput(e.target.value);
+                          setNameError('');
+                        }}
+                        placeholder="Ej. Valeria, Carlos, Rosa..."
+                        maxLength={40}
+                        autoFocus
+                        className="w-full min-h-[50px] px-4 rounded-2xl border-2 border-[#70452E]/15 bg-[#FFF9F2] text-base font-bold text-[#3B261C] placeholder:font-normal placeholder:text-[#70452E]/45 focus:outline-none focus:ring-2 focus:ring-[#F27D9E]/35 focus:border-[#F27D9E]"
+                      />
+                    </div>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <label htmlFor="daily-worker-name" className="sr-only">
-                      Tu nombre
+
+                  <div>
+                    <label htmlFor="daily-worker-dni" className="block text-xs font-bold text-[#70452E] mb-1">
+                      Número de DNI (8 dígitos) *
                     </label>
-                    <input
-                      id="daily-worker-name"
-                      type="text"
-                      value={nameInput}
-                      onChange={(e) => {
-                        setNameInput(e.target.value);
-                        setNameError('');
-                      }}
-                      placeholder="Ej. Valeria, Carlos, Rosa..."
-                      maxLength={40}
-                      autoFocus
-                      className="w-full min-h-[54px] px-4 rounded-2xl border-2 border-[#70452E]/15 bg-[#FFF9F2] text-base font-bold text-[#3B261C] placeholder:font-normal placeholder:text-[#70452E]/45 focus:outline-none focus:ring-2 focus:ring-[#F27D9E]/35 focus:border-[#F27D9E]"
-                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="daily-worker-dni"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={8}
+                        value={dniInput}
+                        onChange={(e) => {
+                          setDniInput(cleanDniInput(e.target.value));
+                          setNameError('');
+                        }}
+                        placeholder="Ej. 71234567"
+                        className="flex-1 min-h-[50px] px-4 rounded-2xl border-2 border-[#70452E]/15 bg-[#FFF9F2] text-lg font-extrabold font-mono tracking-widest text-[#3B261C] placeholder:font-normal placeholder:tracking-normal placeholder:text-[#70452E]/45 focus:outline-none focus:ring-2 focus:ring-[#55B8AE]/35 focus:border-[#55B8AE]"
+                      />
+                      <span
+                        className={`text-xs font-mono font-bold px-3 min-h-[50px] rounded-2xl inline-flex items-center border ${
+                          dniInput.length === 8
+                            ? 'bg-[#EAF7F5] border-[#55B8AE]/40 text-[#1F5650]'
+                            : 'bg-white border-[#70452E]/10 text-[#70452E]/60'
+                        }`}
+                      >
+                        {dniInput.length}/8
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -401,6 +461,11 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                             {(w.name[0] || '?').toUpperCase()}
                           </span>
                           <span>{w.name}</span>
+                          {w.dni && (
+                            <span className="text-[10px] font-mono text-[#70452E]/65">
+                              ···{w.dni.slice(-3)}
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -460,7 +525,7 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                           className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
                           style={{ backgroundColor: selectedColor.hex }}
                         />
-                        <span>Sabor {selectedColor.flavorName} · {displayDate}</span>
+                        <span>Sabor {selectedColor.flavorName} · DNI {dniInput} · {displayDate}</span>
                       </p>
                     </div>
                   </div>
@@ -477,11 +542,11 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-[#379187] shrink-0 mt-0.5" />
-                        <span>Todo lo que vendas, gastes o cierres en <strong>caja</strong> queda registrado <strong>con tu nombre</strong>.</span>
+                        <span>Todo lo que vendas, gastes o cierres en <strong>caja</strong> queda registrado <strong>en vivo con tu nombre y DNI</strong>.</span>
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-[#379187] shrink-0 mt-0.5" />
-                        <span>En efectivo elige <strong>Monto exacto</strong> o escribe cuánto te dan para ver el <strong>vuelto</strong>.</span>
+                        <span>Si cometes un error al registrar, usa <strong>Solicitar eliminación</strong> para que el <strong>BOSS</strong> lo autorice.</span>
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-[#379187] shrink-0 mt-0.5" />
@@ -491,14 +556,21 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                   </div>
                 </div>
 
+                {nameError && (
+                  <p className="text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#DC2626]/20 rounded-2xl p-3">
+                    {nameError}
+                  </p>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => handleEnterApp('asistencia')}
-                  className="w-full min-h-[56px] rounded-2xl bg-[#55B8AE] hover:bg-[#379187] text-white font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+                  disabled={enteringWorker}
+                  onClick={() => void handleEnterApp('asistencia')}
+                  className="w-full min-h-[56px] rounded-2xl bg-[#55B8AE] hover:bg-[#379187] text-white font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-xs disabled:opacity-60 cursor-pointer"
                 >
                   <Camera className="w-5 h-5" />
-                  <span>Registrar mi entrada ahora</span>
-                  <ArrowRight className="w-5 h-5" />
+                  <span>{enteringWorker ? 'Conectando a la nube...' : 'Registrar mi entrada ahora'}</span>
+                  {!enteringWorker && <ArrowRight className="w-5 h-5" />}
                 </button>
 
                 <div className="space-y-2">
@@ -509,24 +581,27 @@ export const LoginScreen: React.FC<Props> = ({ onQuickStart }) => {
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() => handleEnterApp('ventas')}
-                      className="min-h-[64px] p-2.5 rounded-2xl bg-[#FDEEF2] border border-[#F27D9E]/35 text-[#C8436B] hover:bg-[#F27D9E] hover:text-white transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      disabled={enteringWorker}
+                      onClick={() => void handleEnterApp('ventas')}
+                      className="min-h-[64px] p-2.5 rounded-2xl bg-[#FDEEF2] border border-[#F27D9E]/35 text-[#C8436B] hover:bg-[#F27D9E] hover:text-white transition-colors flex flex-col items-center justify-center gap-1 disabled:opacity-60 cursor-pointer"
                     >
                       <ShoppingBag className="w-5 h-5" />
                       <span className="text-xs font-extrabold">Vender</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleEnterApp('gastos')}
-                      className="min-h-[64px] p-2.5 rounded-2xl bg-[#FFF5E9] border border-[#70452E]/20 text-[#70452E] hover:bg-[#70452E] hover:text-white transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      disabled={enteringWorker}
+                      onClick={() => void handleEnterApp('gastos')}
+                      className="min-h-[64px] p-2.5 rounded-2xl bg-[#FFF5E9] border border-[#70452E]/20 text-[#70452E] hover:bg-[#70452E] hover:text-white transition-colors flex flex-col items-center justify-center gap-1 disabled:opacity-60 cursor-pointer"
                     >
                       <Receipt className="w-5 h-5" />
                       <span className="text-xs font-extrabold">Gastos</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleEnterApp('inicio')}
-                      className="min-h-[64px] p-2.5 rounded-2xl bg-white border border-[#70452E]/15 text-[#3B261C] hover:bg-[#70452E] hover:text-white transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      disabled={enteringWorker}
+                      onClick={() => void handleEnterApp('inicio')}
+                      className="min-h-[64px] p-2.5 rounded-2xl bg-white border border-[#70452E]/15 text-[#3B261C] hover:bg-[#70452E] hover:text-white transition-colors flex flex-col items-center justify-center gap-1 disabled:opacity-60 cursor-pointer"
                     >
                       <ArrowRight className="w-5 h-5" />
                       <span className="text-xs font-extrabold">Inicio</span>

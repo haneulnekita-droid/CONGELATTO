@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
+  signInAnonymously,
   createUserWithEmailAndPassword,
   sendEmailVerification,
   signOut,
@@ -101,6 +102,7 @@ export async function testConnection(): Promise<boolean> {
 }
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleProvider);
+export const signInAsAnonymousWorker = () => signInAnonymously(auth);
 export const signInWithEmail = (email: string, password: string) =>
   signInWithEmailAndPassword(auth, email.trim(), password);
 export const registerWithEmail = async (email: string, password: string, displayName: string) => {

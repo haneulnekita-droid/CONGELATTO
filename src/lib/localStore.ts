@@ -4,6 +4,7 @@ import type {
   AttendanceRecord,
   AuditLog,
   CashSession,
+  DeletionRequest,
   Expense,
   InventoryMovement,
   Product,
@@ -26,6 +27,7 @@ export interface LocalSnapshot {
   cashSessions: CashSession[];
   attendance: AttendanceRecord[];
   auditLogs: AuditLog[];
+  deletionRequests: DeletionRequest[];
 }
 
 const STORAGE_KEY = 'congelatto_local_db_v1';
@@ -57,6 +59,7 @@ function createEmptySnapshot(): LocalSnapshot {
     cashSessions: [],
     attendance: [],
     auditLogs: [],
+    deletionRequests: [],
   };
 }
 
@@ -77,6 +80,7 @@ export function readLocalSnapshot(): LocalSnapshot {
       cashSessions: Array.isArray(parsed.cashSessions) ? parsed.cashSessions : [],
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      deletionRequests: Array.isArray(parsed.deletionRequests) ? parsed.deletionRequests : [],
     };
   } catch {
     return createEmptySnapshot();
@@ -110,6 +114,7 @@ export function updateLocalSnapshot(updater: (draft: LocalSnapshot) => LocalSnap
     cashSessions: [...current.cashSessions],
     attendance: [...current.attendance],
     auditLogs: [...current.auditLogs],
+    deletionRequests: [...current.deletionRequests],
   });
   writeLocalSnapshot(next);
   return next;

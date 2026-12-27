@@ -1,7 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Ban, Camera, Receipt, Upload, X } from 'lucide-react';
+import { Ban, Camera, Flag, Receipt, Upload, X } from 'lucide-react';
 import { doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, logAudit, uploadEvidencePhoto } from '../../lib/firebase.ts';
+import { submitDeletionRequest } from '../../lib/deletionRequests.ts';
 import {
   compressImageToBlobAndDataUrl,
   formatLimaDisplayDate,
@@ -43,8 +44,9 @@ export const ExpensesView: React.FC = () => {
     canRegisterEntries,
     activeActorId,
     activeActorName,
+    activeActorDni,
   } = useAuth();
-  const { expenses, supplies, activeCashSession } = useData();
+  const { expenses, supplies, activeCashSession, deletionRequests } = useData();
   const { showToast } = useToast();
 
   const [concept, setConcept] = useState('');
@@ -63,6 +65,9 @@ export const ExpensesView: React.FC = () => {
   const [period, setPeriod] = useState<'dia' | 'semana' | 'mes' | 'todos'>('dia');
   const [voidTarget, setVoidTarget] = useState<Expense | null>(null);
   const [voidReason, setVoidReason] = useState('');
+  const [requestTarget, setRequestTarget] = useState<Expense | null>(null);
+  const [requestReason, setRequestReason] = useState('');
+  const [requestSubmitting, setRequestSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const canAddStock = (isLocalMode || isBoss || canRegisterEntries) && supplies.length > 0;
@@ -506,6 +511,48 @@ export const ExpensesView: React.FC = () => {
     }
   };
 
+  const pendingExpenseRequestIds = useMemo(
+    () =>
+      new Set(
+        deletionRequests
+          .filter((r) => r.targetCollection === 'expenses' && r.status === 'pendiente')
+          .map((r) => r.targetId),
+      ),
+    [deletionRequests],
+  );
+
+  const handleRequestDeletion = async () => {
+    if (!requestTarget) return;
+    if (requestReason.trim().length < 3) {
+      showToast('Explica el motivo del error (mínimo 3 caracteres).', 'error');
+      return;
+    }
+    setRequestSubmitting(true);
+    try {
+      await submitDeletionRequest({
+        targetCollection: 'expenses',
+        targetId: requestTarget.id,
+        targetCode: requestTarget.code,
+        targetSummary: `${requestTarget.concept} (${requestTarget.category})`,
+        targetAmount: requestTarget.amount,
+        targetPaymentMethod: requestTarget.paymentMethod,
+        reason: requestReason,
+        requestedByUid: isLocalMode ? activeActorId : user!.uid,
+        requestedByName: activeActorName,
+        requestedByDni: activeActorDni,
+        userEmail: profile?.email,
+        isLocalMode,
+      });
+      showToast(`Solicitud enviada al BOSS para ${requestTarget.code}.`, 'success');
+      setRequestTarget(null);
+      setRequestReason('');
+    } catch (err) {
+      showToast(getSafeErrorMessage(err), 'error');
+    } finally {
+      setRequestSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Totals Strip separating Supplies Purchases vs Operational Expenses */}
@@ -853,8 +900,23 @@ export const ExpensesView: React.FC = () => {
                         >
                           <Ban className="w-3.5 h-3.5" />
                         </button>
+                      ) : pendingExpenseRequestIds.has(ex.id) ? (
+                        <span className="text-[11px] font-bold text-[#92400E] bg-[#FFFBEB] border border-[#D97706]/25 px-2 py-0.5 rounded-full">
+                          Revisión BOSS
+                        </span>
                       ) : (
-                        <span className="text-xs text-[#15803D]">Activo</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRequestTarget(ex);
+                            setRequestReason('');
+                          }}
+                          title="Solicitar eliminación por error"
+                          className="px-2 py-1 rounded-lg bg-[#FFF5E9] hover:bg-[#FDEEF2] text-[#C8436B] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Flag className="w-3 h-3" />
+                          Error
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -897,6 +959,44 @@ export const ExpensesView: React.FC = () => {
                 className="min-h-[42px] px-5 rounded-2xl bg-[#DC2626] text-white text-sm font-bold cursor-pointer"
               >
                 Anular
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {requestTarget && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 space-y-4 shadow-xl">
+            <h3 className="text-lg font-bold text-[#3B261C]">
+              Pedir eliminación de {requestTarget.code}
+            </h3>
+            <p className="text-sm text-[#70452E]/80">
+              Se enviará al <strong>BOSS</strong> para autorizar la anulación de{' '}
+              <strong>{formatSoles(requestTarget.amount)}</strong> ({requestTarget.concept}).
+            </p>
+            <textarea
+              rows={3}
+              maxLength={400}
+              value={requestReason}
+              onChange={(e) => setRequestReason(e.target.value)}
+              placeholder="Ej. Monto equivocado o gasto duplicado..."
+              className="w-full p-3 rounded-2xl border border-[#70452E]/20 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRequestTarget(null)}
+                className="min-h-[42px] px-4 rounded-2xl text-sm font-semibold text-[#70452E] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={requestSubmitting}
+                onClick={() => void handleRequestDeletion()}
+                className="min-h-[42px] px-5 rounded-2xl bg-[#F27D9E] text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {requestSubmitting ? 'Enviando...' : 'Enviar al BOSS'}
               </button>
             </div>
           </div>

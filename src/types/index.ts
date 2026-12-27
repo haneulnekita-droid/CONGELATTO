@@ -99,16 +99,58 @@ export type AppSection =
   | 'asistencia'
   | 'colaboradores'
   | 'reportes'
+  | 'solicitudes'
   | 'historial'
   | 'configuracion';
 
 export interface DailyWorker {
   id: string;
   name: string;
+  dni?: string;
   color: string;
   flavorName: string;
   dateKey: string;
   lastUsedAt: string;
+}
+
+export interface WorkerSession {
+  id: string;
+  uid: string;
+  displayName: string;
+  dni: string;
+  color: string;
+  flavorName: string;
+  active: boolean;
+  dateKey: string;
+  createdAt?: unknown;
+  lastSeenAt?: unknown;
+}
+
+export type DeletionTargetCollection = 'sales' | 'expenses';
+export type DeletionRequestStatus = 'pendiente' | 'aprobada' | 'rechazada';
+
+export interface DeletionRequest {
+  id: string;
+  code: string;
+  targetCollection: DeletionTargetCollection;
+  targetId: string;
+  targetCode: string;
+  targetSummary: string;
+  targetAmount: number;
+  targetPaymentMethod?: PaymentMethod;
+  reason: string;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedByDni?: string;
+  status: DeletionRequestStatus;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewNote?: string;
+  reviewedAtStr?: string;
+  dateKey: string;
+  timeStr: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export const WORKER_COLORS: { hex: string; flavorName: string }[] = [

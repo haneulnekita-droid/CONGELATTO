@@ -13,9 +13,11 @@ import {
   Upload,
   X,
   Ban,
+  Flag,
 } from 'lucide-react';
 import { doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, logAudit, OperationType, uploadEvidencePhoto } from '../../lib/firebase.ts';
+import { submitDeletionRequest } from '../../lib/deletionRequests.ts';
 import {
   compressImageToBlobAndDataUrl,
   formatLimaDisplayDate,
@@ -58,8 +60,8 @@ const CATEGORY_TINTS: Record<ProductCategory, { bg: string; text: string; border
 };
 
 export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSettings }) => {
-  const { user, profile, isBoss, isLocalMode, activeActorId, activeActorName } = useAuth();
-  const { products, recipes, sales, activeCashSession, settings } = useData();
+  const { user, profile, isBoss, isLocalMode, activeActorId, activeActorName, activeActorDni } = useAuth();
+  const { products, recipes, sales, activeCashSession, settings, deletionRequests } = useData();
   const { showToast } = useToast();
 
   const [tab, setTab] = useState<'pos' | 'historial'>('pos');
@@ -83,6 +85,9 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
   } | null>(null);
   const [voidTarget, setVoidTarget] = useState<Sale | null>(null);
   const [voidReason, setVoidReason] = useState('');
+  const [requestTarget, setRequestTarget] = useState<Sale | null>(null);
+  const [requestReason, setRequestReason] = useState('');
+  const [requestSubmitting, setRequestSubmitting] = useState(false);
   const [dateFilter, setDateFilter] = useState(getLimaNowParts().dateKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cashInputRef = useRef<HTMLInputElement | null>(null);
@@ -617,6 +622,48 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
       showToast(getSafeErrorMessage(err), 'error');
     }
   };
+
+  const handleRequestDeletion = async () => {
+    if (!requestTarget) return;
+    if (requestReason.trim().length < 3) {
+      showToast('Explica el motivo del error (mínimo 3 caracteres).', 'error');
+      return;
+    }
+    setRequestSubmitting(true);
+    try {
+      await submitDeletionRequest({
+        targetCollection: 'sales',
+        targetId: requestTarget.id,
+        targetCode: requestTarget.code,
+        targetSummary: requestTarget.items.map((it) => `${it.quantity}× ${it.name}`).join(', '),
+        targetAmount: requestTarget.total,
+        targetPaymentMethod: requestTarget.paymentMethod,
+        reason: requestReason,
+        requestedByUid: isLocalMode ? activeActorId : user!.uid,
+        requestedByName: activeActorName,
+        requestedByDni: activeActorDni,
+        userEmail: profile?.email,
+        isLocalMode,
+      });
+      showToast(`Solicitud enviada al BOSS para ${requestTarget.code}.`, 'success');
+      setRequestTarget(null);
+      setRequestReason('');
+    } catch (err) {
+      showToast(getSafeErrorMessage(err), 'error');
+    } finally {
+      setRequestSubmitting(false);
+    }
+  };
+
+  const pendingSaleRequestIds = useMemo(
+    () =>
+      new Set(
+        deletionRequests
+          .filter((r) => r.targetCollection === 'sales' && r.status === 'pendiente')
+          .map((r) => r.targetId),
+      ),
+    [deletionRequests],
+  );
 
   const filteredSales = useMemo(
     () => (dateFilter ? sales.filter((s) => s.dateKey === dateFilter) : sales),
@@ -1220,8 +1267,14 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-2">
-                            <span className="text-xs font-semibold text-[#16A34A]">Completada</span>
-                            {(isBoss || isLocalMode) && (
+                            {pendingSaleRequestIds.has(s.id) ? (
+                              <span className="text-[11px] font-bold text-[#92400E] bg-[#FFFBEB] border border-[#D97706]/25 px-2 py-0.5 rounded-full">
+                                Revisión BOSS
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold text-[#16A34A]">Completada</span>
+                            )}
+                            {isBoss || isLocalMode ? (
                               <button
                                 onClick={() => {
                                   setVoidTarget(s);
@@ -1232,6 +1285,21 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
                               >
                                 <Ban className="w-3.5 h-3.5" />
                               </button>
+                            ) : (
+                              !pendingSaleRequestIds.has(s.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRequestTarget(s);
+                                    setRequestReason('');
+                                  }}
+                                  title="Solicitar eliminación por error"
+                                  className="px-2 py-1 rounded-lg bg-[#FFF5E9] hover:bg-[#FDEEF2] text-[#C8436B] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Flag className="w-3 h-3" />
+                                  Error
+                                </button>
+                              )
                             )}
                           </div>
                         )}
@@ -1283,6 +1351,45 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
                 className="min-h-[44px] px-5 rounded-2xl bg-[#DC2626] text-white text-sm font-bold hover:opacity-90 cursor-pointer"
               >
                 Confirmar anulación
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Collaborator Request Deletion Modal */}
+      {requestTarget && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 border border-[#70452E]/10 shadow-xl space-y-4">
+            <h3 className="text-lg font-bold text-[#3B261C]">
+              Pedir eliminación de {requestTarget.code}
+            </h3>
+            <p className="text-sm text-[#70452E]/80">
+              Se enviará una solicitud al <strong>BOSS</strong> para autorizar la anulación de{' '}
+              <strong>{formatSoles(requestTarget.total)}</strong>.
+            </p>
+            <textarea
+              value={requestReason}
+              onChange={(e) => setRequestReason(e.target.value)}
+              rows={3}
+              maxLength={400}
+              placeholder="Ej. Lo registré dos veces por error..."
+              className="w-full p-3 rounded-2xl border border-[#70452E]/20 text-sm focus:outline-none focus:ring-2 focus:ring-[#F27D9E]/40"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRequestTarget(null)}
+                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold text-[#70452E] hover:bg-[#FFF5E9] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={requestSubmitting}
+                onClick={() => void handleRequestDeletion()}
+                className="min-h-[44px] px-5 rounded-2xl bg-[#F27D9E] text-white text-sm font-bold hover:bg-[#D95980] disabled:opacity-50 cursor-pointer"
+              >
+                {requestSubmitting ? 'Enviando...' : 'Enviar al BOSS'}
               </button>
             </div>
           </div>

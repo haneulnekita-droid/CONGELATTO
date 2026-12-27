@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Cloud, Save, Sparkles } from 'lucide-react';
+import { AlertTriangle, Bell, Cloud, Save, Sparkles, Trash2 } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, logAudit, signInWithGoogle } from '../../lib/firebase.ts';
 import { getSafeErrorMessage } from '../../lib/format.ts';
 import { seedOfficialCatalog } from '../../lib/seedData.ts';
 import { appendLocalAudit, seedOfficialCatalogLocal, updateLocalSnapshot } from '../../lib/localStore.ts';
+import { wipeAllCollaboratorRecords } from '../../lib/resetData.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useData } from '../../context/DataContext.tsx';
 import { useToast } from '../common/Toast.tsx';
@@ -29,6 +30,10 @@ export const SettingsView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [wipeCatalog, setWipeCatalog] = useState(false);
+  const [wiping, setWiping] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
@@ -144,6 +149,37 @@ export const SettingsView: React.FC = () => {
     const p = await Notification.requestPermission();
     if (p === 'granted') showToast('Notificaciones activadas.');
     else showToast('Permiso de notificaciones no concedido.', 'error');
+  };
+
+  const handleWipeAll = async () => {
+    if (!canEditSettings) return;
+    if (resetConfirmText.trim().toUpperCase() !== 'VACIAR') {
+      showToast('Escribe VACIAR para confirmar el reinicio.', 'error');
+      return;
+    }
+    setWiping(true);
+    try {
+      const res = await wipeAllCollaboratorRecords({
+        isBoss,
+        isLocalMode,
+        actorUid: isLocalMode ? activeActorId : user!.uid,
+        actorName: activeActorName,
+        wipeCatalog,
+      });
+      setResetModalOpen(false);
+      setResetConfirmText('');
+      setWipeCatalog(false);
+      showToast(
+        isBoss && !isLocalMode
+          ? `Listo: se vaciaron ${res.deletedCloudDocs} registro(s) en la nube y los datos locales.`
+          : 'Listo: se vaciaron todos los registros locales de colaboradores.',
+        'success',
+      );
+    } catch (err) {
+      showToast(getSafeErrorMessage(err, 'No se pudieron vaciar los registros.'), 'error');
+    } finally {
+      setWiping(false);
+    }
   };
 
   return (
@@ -273,6 +309,101 @@ export const SettingsView: React.FC = () => {
       ) : (
         <div className="bg-white rounded-3xl border border-[#70452E]/10 p-6 text-sm text-[#70452E]/80">
           Los parámetros del negocio solo pueden ser modificados por el administrador (BOSS).
+        </div>
+      )}
+
+      {/* BOSS Danger Zone: Wipe all collaborator records */}
+      {canEditSettings && (
+        <div className="bg-[#FEF2F2] rounded-3xl border border-[#DC2626]/25 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-base font-extrabold text-[#991B1B]">
+                Vaciar registros de colaboradores
+              </h3>
+              <p className="text-xs text-[#991B1B]/85 mt-1 leading-relaxed">
+                Borra <strong>ventas, gastos, cajas, asistencias, solicitudes, sesiones DNI, ingresos, movimientos y fotos</strong>{' '}
+                {isBoss && !isLocalMode ? 'en la nube y en este dispositivo' : 'en este dispositivo'}.
+                Tu cuenta BOSS y el catálogo de productos se conservan.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setResetModalOpen(true);
+              setResetConfirmText('');
+              setWipeCatalog(false);
+            }}
+            className="min-h-[46px] px-5 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+            Vaciar todo
+          </button>
+        </div>
+      )}
+
+      {/* Double Confirmation Reset Modal */}
+      {resetModalOpen && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/55 p-4">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 space-y-4 shadow-xl border border-[#DC2626]/20">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-extrabold text-[#991B1B]">¿Vaciar todos los registros?</h3>
+                <p className="text-xs text-[#70452E]/75">Esta acción no se puede deshacer.</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#3B261C] leading-relaxed bg-[#FFF9F2] rounded-2xl p-3 border border-[#70452E]/10">
+              Se eliminarán todas las <strong>ventas, gastos, asistencias, cuadres de caja, solicitudes de eliminación,
+              sesiones de colaboradores (DNI), ingresos, movimientos, auditoría y fotos adjuntas</strong>.
+            </p>
+
+            <label className="flex items-center gap-2.5 text-xs font-semibold text-[#70452E] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={wipeCatalog}
+                onChange={(e) => setWipeCatalog(e.target.checked)}
+                className="w-4 h-4 accent-[#DC2626]"
+              />
+              <span>También vaciar productos, insumos y recetas</span>
+            </label>
+
+            <div>
+              <label className="block text-xs font-bold text-[#70452E] mb-1">
+                Escribe <strong>VACIAR</strong> para confirmar:
+              </label>
+              <input
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder="VACIAR"
+                autoFocus
+                className="w-full min-h-[46px] px-4 rounded-2xl border-2 border-[#DC2626]/30 text-sm font-extrabold font-mono tracking-wider uppercase focus:outline-none focus:border-[#DC2626]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={wiping}
+                onClick={() => setResetModalOpen(false)}
+                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold text-[#70452E] hover:bg-[#FFF5E9] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={wiping || resetConfirmText.trim().toUpperCase() !== 'VACIAR'}
+                onClick={() => void handleWipeAll()}
+                className="min-h-[44px] px-5 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold disabled:opacity-45 cursor-pointer"
+              >
+                {wiping ? 'Vaciando...' : 'Sí, vaciar todo'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -325,11 +325,57 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "purpose", "mimeType", "dataUrl", "createdAt"]
+    },
+    "WorkerSession": {
+      "title": "WorkerSession",
+      "description": "Sesión de colaborador registrado solo con nombre y DNI (PII aislado: solo dueño y BOSS).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "dni": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^[0-9]{8}$" },
+        "color": { "type": "string", "maxLength": 16 },
+        "flavorName": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "dni", "color", "flavorName", "active", "dateKey", "createdAt", "lastSeenAt"]
+    },
+    "DeletionRequest": {
+      "title": "DeletionRequest",
+      "description": "Solicitud del colaborador para anular/eliminar por error una venta o gasto, pendiente de autorización del BOSS.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "targetCollection": { "type": "string", "enum": ["sales", "expenses"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetCode": { "type": "string", "maxLength": 40 },
+        "targetSummary": { "type": "string", "maxLength": 300 },
+        "targetAmount": { "type": "number" },
+        "targetPaymentMethod": { "type": "string", "enum": ["efectivo", "yape"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "requestedByDni": { "type": "string", "maxLength": 8 },
+        "status": { "type": "string", "enum": ["pendiente", "aprobada", "rechazada"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 100 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "reviewedAtStr": { "type": "string", "maxLength": 40 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "timeStr": { "type": "string", "maxLength": 12 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "targetCollection", "targetId", "targetCode", "targetSummary", "targetAmount", "reason", "requestedByUid", "requestedByName", "status", "dateKey", "timeStr", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Perfiles y permisos de usuarios." },
     "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Registro de administradores (BOSS)." },
+    "/worker_sessions/{workerId}": { "schema": { "$ref": "#/entities/WorkerSession" }, "description": "Sesiones activas de colaboradores (nombre + DNI)." },
     "/settings/{settingId}": { "schema": { "$ref": "#/entities/ShopSettings" }, "description": "Configuración general de tienda." },
     "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Catálogo de productos terminados." },
     "/supplies/{supplyId}": { "schema": { "$ref": "#/entities/Supply" }, "description": "Inventario de insumos y materiales." },
@@ -340,6 +386,7 @@
     "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Gastos operativos y compras vinculadas." },
     "/cash_sessions/{sessionId}": { "schema": { "$ref": "#/entities/CashSession" }, "description": "Cajas y cuadres diarios." },
     "/attendance/{attendanceId}": { "schema": { "$ref": "#/entities/Attendance" }, "description": "Asistencia diaria con fotografía." },
+    "/deletion_requests/{requestId}": { "schema": { "$ref": "#/entities/DeletionRequest" }, "description": "Solicitudes de eliminación/anulación autorizadas por el BOSS." },
     "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Auditoría inmutable." },
     "/media/{mediaId}": { "schema": { "$ref": "#/entities/MediaBlob" }, "description": "Almacenamiento de respaldo de fotografías comprimidas." }
   }

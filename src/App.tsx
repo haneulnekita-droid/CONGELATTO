@@ -17,6 +17,7 @@ import { AttendanceView } from './components/attendance/AttendanceView.tsx';
 import { AttendanceReminderBanner } from './components/attendance/AttendanceReminderBanner.tsx';
 import { CollaboratorsView } from './components/team/CollaboratorsView.tsx';
 import { ReportsView } from './components/reports/ReportsView.tsx';
+import { DeletionRequestsView } from './components/requests/DeletionRequestsView.tsx';
 import { AuditHistoryView } from './components/history/AuditHistoryView.tsx';
 import { SettingsView } from './components/settings/SettingsView.tsx';
 import { ConitoGuide } from './components/common/ConitoGuide.tsx';
@@ -148,6 +149,7 @@ const AppContent: React.FC = () => {
         {section === 'asistencia' && <AttendanceView />}
         {section === 'colaboradores' && <CollaboratorsView />}
         {section === 'reportes' && <ReportsView />}
+        {section === 'solicitudes' && <DeletionRequestsView />}
         {section === 'historial' && <AuditHistoryView />}
         {section === 'configuracion' && <SettingsView />}
       </AppShell>

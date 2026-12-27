@@ -20,6 +20,7 @@ import type {
   AttendanceRecord,
   AuditLog,
   CashSession,
+  DeletionRequest,
   Expense,
   InventoryMovement,
   Product,
@@ -29,6 +30,7 @@ import type {
   StockEntry,
   Supply,
   UserProfile,
+  WorkerSession,
 } from '../types/index.ts';
 
 interface DataContextValue {
@@ -43,6 +45,9 @@ interface DataContextValue {
   cashSessions: CashSession[];
   attendance: AttendanceRecord[];
   team: UserProfile[];
+  workerSessions: WorkerSession[];
+  deletionRequests: DeletionRequest[];
+  pendingDeletionsCount: number;
   auditLogs: AuditLog[];
   alerts: AlertItem[];
   activeCashSession: CashSession | null;
@@ -62,6 +67,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     user,
     profile,
     isBoss,
+    isWorkerSession,
     isLocalMode,
     isCloudConnected,
     needsEmailVerification,
@@ -82,6 +88,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [cashSessions, setCashSessions] = useState<CashSession[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [team, setTeam] = useState<UserProfile[]>([]);
+  const [workerSessions, setWorkerSessions] = useState<WorkerSession[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -98,6 +106,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCashSessions(snap.cashSessions);
     setAttendance(snap.attendance);
     setTeam([]);
+    setWorkerSessions([]);
+    setDeletionRequests(snap.deletionRequests);
     setAuditLogs(snap.auditLogs);
     setLoadingData(false);
   }, []);
@@ -112,7 +122,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return unsubLocal;
     }
 
-    if (!isCloudConnected || !uid || needsEmailVerification || (!isBoss && !profileActive)) {
+    if (!isCloudConnected || !uid || needsEmailVerification || (!isBoss && !profileActive && !isWorkerSession)) {
       setProducts([]);
       setSupplies([]);
       setRecipes([]);
@@ -123,6 +133,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCashSessions([]);
       setAttendance([]);
       setTeam([]);
+      setWorkerSessions([]);
+      setDeletionRequests([]);
       setAuditLogs([]);
       setLoadingData(false);
       return;
@@ -281,7 +293,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ),
     );
 
-    // 11. BOSS-only collections (team & audit logs)
+    // 11. Deletion requests (BOSS sees all; collaborator/worker sees strictly own)
+    const delReqQuery = isBoss
+      ? query(collection(db, 'deletion_requests'), limit(150))
+      : query(collection(db, 'deletion_requests'), where('requestedByUid', '==', uid), limit(50));
+    unsubs.push(
+      onSnapshot(
+        delReqQuery,
+        (snap) => {
+          const rows = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<DeletionRequest, 'id'>),
+          }));
+          rows.sort((a, b) => `${b.dateKey} ${b.timeStr}`.localeCompare(`${a.dateKey} ${a.timeStr}`));
+          setDeletionRequests(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'deletion_requests'),
+      ),
+    );
+
+    // 12. BOSS-only collections (team, worker_sessions & audit logs)
     if (isBoss) {
       unsubs.push(
         onSnapshot(
@@ -292,6 +323,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setTeam(rows);
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
+        ),
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'worker_sessions'), limit(100)),
+          (snap) => {
+            const rows = snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<WorkerSession, 'id'>),
+            }));
+            rows.sort((a, b) => a.displayName.localeCompare(b.displayName));
+            setWorkerSessions(rows);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'worker_sessions'),
         ),
       );
       unsubs.push(
@@ -310,7 +355,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, uid, isBoss, isLocalMode, isCloudConnected, loadFromLocal, profileActive, needsEmailVerification]);
+  }, [authReady, uid, isBoss, isWorkerSession, isLocalMode, isCloudConnected, loadFromLocal, profileActive, needsEmailVerification]);
 
   // Real-time calculated stock & expiry alerts
   const alerts = useMemo<AlertItem[]>(() => {
@@ -514,6 +559,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }, [attendance, activeActorName, isLocalMode, uid]);
 
+  const pendingDeletionsCount = useMemo(
+    () => deletionRequests.filter((r) => r.status === 'pendiente').length,
+    [deletionRequests],
+  );
+
   return (
     <DataContext.Provider
       value={{
@@ -528,6 +578,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cashSessions,
         attendance,
         team,
+        workerSessions,
+        deletionRequests,
+        pendingDeletionsCount,
         auditLogs,
         alerts,
         activeCashSession,

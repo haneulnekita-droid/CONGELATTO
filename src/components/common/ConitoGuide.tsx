@@ -160,6 +160,18 @@ const SECTION_GUIDES: Record<AppSection, SectionGuide> = {
       'Guarda un PDF de cierre cada fin de semana para comparar tus mejores días.',
     ],
   },
+  solicitudes: {
+    title: 'Solicitudes de eliminación',
+    intro: 'Si hubo un error al registrar una venta o gasto, aquí se solicita y el BOSS autoriza.',
+    steps: [
+      'Colaborador: elige la venta o gasto equivocado, escribe el motivo y envía al BOSS.',
+      'BOSS: revisa la solicitud en vivo y toca "Aprobar y anular" o "Rechazar".',
+    ],
+    tips: [
+      'Nada se borra sin permiso: el registro original siempre queda guardado en el historial.',
+      'También puedes tocar el botón "Error" junto a cualquier venta o gasto reciente.',
+    ],
+  },
   historial: {
     title: 'Cómo revisar el historial',
     intro: 'Cada venta, gasto, ajuste y cambio de caja queda guardado aquí.',

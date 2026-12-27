@@ -11,8 +11,10 @@ import {
   Package,
   PackagePlus,
   Receipt,
+  ShieldAlert,
   ShoppingBag,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import {
   Bar,
@@ -32,6 +34,7 @@ import { formatSoles, getLimaNowParts } from '../../lib/format.ts';
 import { seedOfficialCatalogLocal } from '../../lib/localStore.ts';
 import { useToast } from '../common/Toast.tsx';
 import { ConitoHeroMascot } from '../common/ConitoGuide.tsx';
+import { EvidencePhotoButton } from '../common/EvidenceComponents.tsx';
 import { OFFICIAL_LOGO_URL, type AppSection } from '../../types/index.ts';
 
 interface Props {
@@ -58,12 +61,15 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
     stockEntries,
     attendance,
     cashSessions,
+    workerSessions,
+    pendingDeletionsCount,
     alerts,
     activeCashSession,
     todayAttendance,
   } = useData();
   const { showToast } = useToast();
   const [seeding, setSeeding] = useState(false);
+  const [bossChartTab, setBossChartTab] = useState<'ventas' | 'pagos' | 'equipo'>('ventas');
 
   const { dateKey: todayKey, monthKey } = getLimaNowParts();
 
@@ -182,6 +188,133 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
 
     return { daily, monthly, byPayment, topProducts, expByCat, byCollab };
   }, [metrics.validSales, expenses, monthKey]);
+
+  const liveFeed = useMemo(() => {
+    type FeedItem = {
+      id: string;
+      kind: 'sale' | 'expense';
+      code: string;
+      dateKey: string;
+      timeStr: string;
+      title: string;
+      actor: string;
+      method: 'efectivo' | 'yape';
+      amount: number;
+      voided: boolean;
+      photoUrl?: string;
+      photoMediaId?: string;
+    };
+    const sItems: FeedItem[] = sales.slice(0, 14).map((s) => ({
+      id: `s_${s.id}`,
+      kind: 'sale',
+      code: s.code,
+      dateKey: s.dateKey,
+      timeStr: s.timeStr,
+      title: s.items.map((it) => `${it.quantity}× ${it.name}`).join(', '),
+      actor: s.cashierName,
+      method: s.paymentMethod,
+      amount: s.total,
+      voided: s.status === 'anulada',
+      photoUrl: s.receiptUrl,
+      photoMediaId: s.receiptMediaId,
+    }));
+    const eItems: FeedItem[] = expenses.slice(0, 14).map((e) => ({
+      id: `e_${e.id}`,
+      kind: 'expense',
+      code: e.code,
+      dateKey: e.dateKey,
+      timeStr: e.timeStr,
+      title: e.concept,
+      actor: e.responsibleName,
+      method: e.paymentMethod,
+      amount: e.amount,
+      voided: e.status === 'anulado',
+      photoUrl: e.receiptUrl,
+      photoMediaId: e.receiptMediaId,
+    }));
+    return [...sItems, ...eItems]
+      .sort((a, b) => `${b.dateKey} ${b.timeStr}`.localeCompare(`${a.dateKey} ${a.timeStr}`))
+      .slice(0, 12);
+  }, [sales, expenses]);
+
+  const todayTeam = useMemo(() => {
+    type TeamRow = {
+      key: string;
+      name: string;
+      dni?: string;
+      color: string;
+      salesTotal: number;
+      salesCount: number;
+      checkInTime?: string;
+      checkOutTime?: string;
+      checkInPhotoUrl?: string;
+      checkInMediaId?: string;
+      hasOpenCash: boolean;
+    };
+    const map = new Map<string, TeamRow>();
+    const norm = (s: string) => s.trim().toLowerCase();
+
+    for (const ws of workerSessions) {
+      if (ws.dateKey !== todayKey) continue;
+      const k = norm(ws.displayName);
+      map.set(k, {
+        key: ws.uid,
+        name: ws.displayName,
+        dni: ws.dni,
+        color: ws.color || '#55B8AE',
+        salesTotal: 0,
+        salesCount: 0,
+        hasOpenCash: false,
+      });
+    }
+
+    for (const att of attendance) {
+      if (att.dateKey !== todayKey) continue;
+      const k = norm(att.userName);
+      const prev = map.get(k) ?? {
+        key: att.id,
+        name: att.userName,
+        color: '#F27D9E',
+        salesTotal: 0,
+        salesCount: 0,
+        hasOpenCash: false,
+      };
+      map.set(k, {
+        ...prev,
+        checkInTime: att.checkInTime || prev.checkInTime,
+        checkOutTime: att.checkOutTime || prev.checkOutTime,
+        checkInPhotoUrl: att.checkInPhotoUrl || prev.checkInPhotoUrl,
+        checkInMediaId: att.checkInMediaId || prev.checkInMediaId,
+      });
+    }
+
+    for (const s of sales) {
+      if (s.dateKey !== todayKey || s.status !== 'completada') continue;
+      const k = norm(s.cashierName);
+      const prev = map.get(k) ?? {
+        key: `wk_${k}`,
+        name: s.cashierName,
+        color: '#A77AB4',
+        salesTotal: 0,
+        salesCount: 0,
+        hasOpenCash: false,
+      };
+      map.set(k, {
+        ...prev,
+        salesTotal: Number((prev.salesTotal + s.total).toFixed(2)),
+        salesCount: prev.salesCount + 1,
+      });
+    }
+
+    for (const cs of cashSessions) {
+      if (cs.status !== 'abierta') continue;
+      const k = norm(cs.collaboratorName);
+      const prev = map.get(k);
+      if (prev) prev.hasOpenCash = true;
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.salesTotal - a.salesTotal || a.name.localeCompare(b.name));
+  }, [workerSessions, attendance, sales, cashSessions, todayKey]);
 
   const handleLoadLocalCatalog = () => {
     setSeeding(true);
@@ -503,243 +636,544 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
     );
   }
 
-  // BOSS Dashboard
-  const kpiCards = [
-    { label: 'Ventas de hoy', value: formatSoles(metrics.totalToday), accent: 'text-[#C8436B]' },
-    { label: 'Ventas en efectivo', value: formatSoles(metrics.cashToday), accent: 'text-[#1F5650]' },
-    { label: 'Ventas por Yape', value: formatSoles(metrics.yapeToday), accent: 'text-[#5C3D67]' },
-    { label: 'Gastos operativos hoy', value: formatSoles(metrics.expToday), accent: 'text-[#991B1B]' },
-    { label: 'Saldo neto operativo', value: formatSoles(metrics.netOperating), accent: metrics.netOperating >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]' },
-    { label: 'Número de ventas', value: String(metrics.salesCountToday), accent: 'text-[#3B261C]' },
-    { label: 'Productos disponibles', value: String(metrics.availProducts), accent: 'text-[#3B261C]' },
-    { label: 'Insumos disponibles', value: String(metrics.availSupplies), accent: 'text-[#3B261C]' },
-    { label: 'Próximos a agotarse', value: String(metrics.lowStock), accent: metrics.lowStock > 0 ? 'text-[#B45309]' : 'text-[#3B261C]' },
-    { label: 'Productos agotados', value: String(metrics.outOfStock), accent: metrics.outOfStock > 0 ? 'text-[#DC2626]' : 'text-[#3B261C]' },
-    { label: 'Ingresos de inventario', value: String(metrics.entriesToday), accent: 'text-[#379187]' },
-    { label: 'Asistieron hoy', value: String(metrics.attendedToday), accent: 'text-[#3B261C]' },
-    { label: 'Cuadres pendientes', value: String(metrics.pendingCash), accent: metrics.pendingCash > 0 ? 'text-[#B45309]' : 'text-[#3B261C]' },
-    { label: 'Diferencias de caja', value: formatSoles(metrics.cashDiffTotal), accent: metrics.cashDiffTotal < 0 ? 'text-[#DC2626]' : 'text-[#15803D]' },
+  // BOSS Dashboard — Clear, Live & Manageable
+  const coreKpis = [
+    {
+      label: 'Ventas hoy',
+      value: formatSoles(metrics.totalToday),
+      sub: `${metrics.salesCountToday} venta(s)`,
+      bg: 'bg-[#FDEEF2]/75 border-[#F27D9E]/35',
+      accent: 'text-[#C8436B]',
+    },
+    {
+      label: 'Efectivo hoy',
+      value: formatSoles(metrics.cashToday),
+      sub: 'En caja física',
+      bg: 'bg-white border-[#70452E]/10',
+      accent: 'text-[#1F5650]',
+    },
+    {
+      label: 'Yape hoy',
+      value: formatSoles(metrics.yapeToday),
+      sub: 'Con comprobante',
+      bg: 'bg-white border-[#70452E]/10',
+      accent: 'text-[#5C3D67]',
+    },
+    {
+      label: 'Gastos hoy',
+      value: formatSoles(metrics.totalSpentToday),
+      sub: `Operativos ${formatSoles(metrics.expToday)}`,
+      bg: 'bg-white border-[#70452E]/10',
+      accent: 'text-[#991B1B]',
+    },
+    {
+      label: 'Saldo neto hoy',
+      value: formatSoles(metrics.netOperating),
+      sub: 'Ventas - gastos oper.',
+      bg: metrics.netOperating >= 0 ? 'bg-[#EAF7F5]/75 border-[#55B8AE]/35' : 'bg-[#FEF2F2] border-[#DC2626]/25',
+      accent: metrics.netOperating >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]',
+    },
   ];
 
+  const hasPendingActions =
+    pendingDeletionsCount > 0 || metrics.pendingCash > 0 || alerts.length > 0;
+
   return (
-    <div className="space-y-6">
-      {/* Welcome Banner with Official Logo */}
-      <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Clean Live Header */}
+      <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <img src={OFFICIAL_LOGO_URL} alt="CONGELATTO" className="w-16 h-16 sm:w-20 sm:h-20 object-contain rounded-2xl shrink-0" />
+          <img
+            src={OFFICIAL_LOGO_URL}
+            alt="CONGELATTO"
+            className="w-14 h-14 sm:w-16 sm:h-16 object-contain rounded-2xl shrink-0"
+          />
           <div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-[#3B261C]">
-              Panel BOSS · CONGELATTO
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#3B261C]">
+                Panel BOSS
+              </h2>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EAF7F5] border border-[#55B8AE]/40 text-[11px] font-extrabold text-[#1F5650]">
+                <span className="w-2 h-2 rounded-full bg-[#16A34A] animate-pulse" />
+                EN VIVO
+              </span>
+            </div>
             <p className="text-xs sm:text-sm text-[#70452E]/75 mt-0.5">
-              Resumen sincronizado en tiempo real · {todayKey} (America/Lima)
+              Todo lo que registran tus colaboradores aparece al instante · {todayKey}
             </p>
           </div>
         </div>
+
         <div className="flex flex-wrap gap-2">
           <button
+            type="button"
             onClick={() => onNavigate('ventas')}
-            className="min-h-[44px] px-4 rounded-2xl bg-[#F27D9E] text-white text-sm font-bold hover:bg-[#D95980] inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-4 rounded-2xl bg-[#F27D9E] text-white text-xs sm:text-sm font-bold hover:bg-[#D95980] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
             Nueva venta
           </button>
           <button
-            onClick={() => onNavigate('reportes')}
-            className="min-h-[44px] px-4 rounded-2xl bg-[#EAF7F5] text-[#235F59] text-sm font-bold hover:bg-[#55B8AE] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+            type="button"
+            onClick={() => onNavigate('solicitudes')}
+            className={`min-h-[44px] px-4 rounded-2xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              pendingDeletionsCount > 0
+                ? 'bg-[#FFFBEB] border border-[#D97706]/35 text-[#92400E] hover:bg-[#FEF3C7]'
+                : 'bg-[#FFF5E9] text-[#70452E] hover:bg-[#FDEEF2]'
+            }`}
           >
-            Reportes Excel / PDF
+            <ShieldAlert className="w-4 h-4" />
+            Solicitudes
+            {pendingDeletionsCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#D97706] text-white text-[10px] font-mono">
+                {pendingDeletionsCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('reportes')}
+            className="min-h-[44px] px-4 rounded-2xl bg-[#EAF7F5] text-[#235F59] text-xs sm:text-sm font-bold hover:bg-[#55B8AE] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Excel / PDF
           </button>
         </div>
       </div>
 
-      {/* Actionable Notifications Strip */}
-      {(alerts.length > 0 || metrics.pendingCash > 0) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {/* Big Clear Pending Actions Strip */}
+      {hasPendingActions && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {pendingDeletionsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('solicitudes')}
+              className="text-left bg-[#FDEEF2] border-2 border-[#F27D9E]/45 rounded-2xl p-4 flex items-center justify-between gap-3 hover:bg-[#FBCFE0]/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <ShieldAlert className="w-5 h-5 text-[#C8436B] shrink-0" />
+                <div>
+                  <div className="text-sm font-extrabold text-[#9D174D]">
+                    {pendingDeletionsCount} solicitud(es) de eliminación
+                  </div>
+                  <div className="text-xs text-[#9D174D]/80">Autorizar o rechazar error</div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#9D174D] shrink-0" />
+            </button>
+          )}
+          {metrics.pendingCash > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('caja')}
+              className="text-left bg-[#FFFBEB] border border-[#D97706]/30 rounded-2xl p-4 flex items-center justify-between gap-3 hover:bg-[#FEF3C7]/80 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Calculator className="w-5 h-5 text-[#B45309] shrink-0" />
+                <div>
+                  <div className="text-sm font-extrabold text-[#92400E]">
+                    {metrics.pendingCash} cuadre(s) por aprobar
+                  </div>
+                  <div className="text-xs text-[#92400E]/80">Verificar efectivo y fotos</div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#92400E] shrink-0" />
+            </button>
+          )}
           {alerts.length > 0 && (
             <button
+              type="button"
               onClick={() => onNavigate('alertas')}
               className="text-left bg-[#FEF2F2] border border-[#DC2626]/20 rounded-2xl p-4 flex items-center justify-between gap-3 hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <AlertTriangle className="w-5 h-5 text-[#DC2626] shrink-0" />
                 <div>
-                  <div className="text-sm font-bold text-[#991B1B]">
-                    {alerts.length} alerta(s) de stock o vencimiento
+                  <div className="text-sm font-extrabold text-[#991B1B]">
+                    {alerts.length} alerta(s) de inventario
                   </div>
-                  <div className="text-xs text-[#991B1B]/80">Revisar y registrar ingresos</div>
+                  <div className="text-xs text-[#991B1B]/80">
+                    {metrics.outOfStock} agotado(s) · {metrics.lowStock} bajo(s)
+                  </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-[#991B1B]" />
-            </button>
-          )}
-          {metrics.pendingCash > 0 && (
-            <button
-              onClick={() => onNavigate('caja')}
-              className="text-left bg-[#FFFBEB] border border-[#D97706]/25 rounded-2xl p-4 flex items-center justify-between gap-3 hover:bg-[#FEF3C7]/70 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Calculator className="w-5 h-5 text-[#B45309] shrink-0" />
-                <div>
-                  <div className="text-sm font-bold text-[#92400E]">
-                    {metrics.pendingCash} cuadre(s) de caja por aprobar
-                  </div>
-                  <div className="text-xs text-[#92400E]/80">Verificar efectivo contado y diferencias</div>
-                </div>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[#92400E]" />
+              <ArrowRight className="w-4 h-4 text-[#991B1B] shrink-0" />
             </button>
           )}
         </div>
       )}
 
-      {/* 14 KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
-        {kpiCards.map((card) => (
+      {/* 5 Core Big Clear KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {coreKpis.map((card) => (
           <div
             key={card.label}
-            className="bg-white rounded-2xl border border-[#70452E]/10 p-4 flex flex-col justify-between"
+            className={`rounded-3xl border p-4 sm:p-5 flex flex-col justify-between ${card.bg}`}
           >
-            <div className="text-[11px] font-semibold text-[#70452E]/70 leading-tight">
-              {card.label}
-            </div>
-            <div className={`text-xl font-extrabold font-mono tabular-nums mt-2 ${card.accent}`}>
+            <div className="text-xs font-bold text-[#70452E]/80">{card.label}</div>
+            <div className={`text-2xl font-extrabold font-mono tabular-nums mt-2 ${card.accent}`}>
               {card.value}
             </div>
+            <div className="text-[11px] font-medium text-[#70452E]/65 mt-1">{card.sub}</div>
           </div>
         ))}
       </div>
 
-      {/* Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5">
-          <h3 className="text-sm font-bold text-[#3B261C] mb-4">Ventas últimos 7 días (S/)</h3>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData.daily}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#70452E' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#70452E' }} />
-                <Tooltip formatter={(v) => [formatSoles(Number(v)), 'Ventas']} />
-                <Bar dataKey="total" fill="#F27D9E" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+      {/* 2-Column Live Grid: Activity Feed + Active Team Today */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Live Activity Feed */}
+        <div className="xl:col-span-7 bg-white rounded-3xl border border-[#70452E]/10 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#3B261C]">
+                Últimos movimientos en vivo
+              </h3>
+              <p className="text-xs text-[#70452E]/70">
+                Ventas y gastos sincronizados al instante con sus fotos
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('ventas')}
+              className="text-xs font-bold text-[#C8436B] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Ver ventas
+            </button>
+          </div>
+
+          {liveFeed.length === 0 ? (
+            <div className="py-10 text-center text-sm text-[#70452E]/60">
+              Aún no hay movimientos registrados. Apenas un colaborador venda algo, aparecerá aquí.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#70452E]/8 max-h-[430px] overflow-y-auto pr-1">
+              {liveFeed.map((item) => (
+                <div
+                  key={item.id}
+                  className={`py-3 flex items-center justify-between gap-3 ${item.voided ? 'opacity-55' : ''}`}
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div
+                      className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 ${
+                        item.kind === 'sale'
+                          ? 'bg-[#FDEEF2] text-[#C8436B]'
+                          : 'bg-[#FFF5E9] text-[#70452E]'
+                      }`}
+                    >
+                      {item.kind === 'sale' ? (
+                        <ShoppingBag className="w-4 h-4" />
+                      ) : (
+                        <Receipt className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-[#3B261C] truncate max-w-[230px]">
+                          {item.title}
+                        </span>
+                        {item.voided && (
+                          <span className="text-[10px] font-extrabold text-[#DC2626] bg-[#FEF2F2] px-1.5 py-0.5 rounded-full">
+                            ANULADA
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#70452E]/70 mt-0.5">
+                        <strong>{item.actor}</strong> ·{' '}
+                        <span className="uppercase font-semibold">{item.method}</span> ·{' '}
+                        {item.dateKey === todayKey ? 'Hoy' : item.dateKey.slice(5)} {item.timeStr.slice(0, 5)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(item.photoUrl || item.photoMediaId) && (
+                      <EvidencePhotoButton url={item.photoUrl} mediaId={item.photoMediaId} label="Foto" />
+                    )}
+                    <span
+                      className={`text-sm font-extrabold font-mono tabular-nums whitespace-nowrap ${
+                        item.voided
+                          ? 'line-through text-[#70452E]/50'
+                          : item.kind === 'sale'
+                            ? 'text-[#15803D]'
+                            : 'text-[#991B1B]'
+                      }`}
+                    >
+                      {item.kind === 'sale' ? '+' : '-'}
+                      {formatSoles(item.amount)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Active Team Today (DNI + Name + Attendance + Sales) */}
+        <div className="xl:col-span-5 bg-white rounded-3xl border border-[#70452E]/10 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#379187]" />
+              <h3 className="text-base font-extrabold text-[#3B261C]">
+                Equipo hoy ({todayTeam.length})
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('asistencia')}
+              className="text-xs font-bold text-[#235F59] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Ver asistencia
+            </button>
+          </div>
+
+          {todayTeam.length === 0 ? (
+            <div className="py-10 text-center text-sm text-[#70452E]/60">
+              Aún nadie registró turno hoy con nombre y DNI.
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-[430px] overflow-y-auto pr-1">
+              {todayTeam.map((w) => (
+                <div
+                  key={w.key}
+                  className="rounded-2xl border border-[#70452E]/10 bg-[#FFF9F2]/70 p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-10 h-10 rounded-full text-white font-extrabold text-sm flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: w.color }}
+                    >
+                      {(w.name[0] || '?').toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-[#3B261C] truncate">
+                        {w.name}
+                      </div>
+                      <div className="text-[11px] text-[#70452E]/75 flex flex-wrap items-center gap-x-2">
+                        {w.dni && <span className="font-mono font-bold">DNI {w.dni}</span>}
+                        {w.checkInTime ? (
+                          <span className="text-[#1F5650] font-semibold">
+                            Ent. {w.checkInTime.slice(0, 5)}
+                            {w.checkOutTime ? ` · Sal. ${w.checkOutTime.slice(0, 5)}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-[#B45309]">Sin entrada</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-extrabold font-mono tabular-nums text-[#C8436B]">
+                      {formatSoles(w.salesTotal)}
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                      {w.hasOpenCash && (
+                        <span className="text-[10px] font-bold text-[#1F5650] bg-[#EAF7F5] px-1.5 py-0.5 rounded-full">
+                          Caja abierta
+                        </span>
+                      )}
+                      {(w.checkInPhotoUrl || w.checkInMediaId) && (
+                        <EvidencePhotoButton url={w.checkInPhotoUrl} mediaId={w.checkInMediaId} label="Selfie" />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Quick Stock Snapshot */}
+          <div className="pt-3 border-t border-[#70452E]/10 grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-[#FFF5E9] p-2">
+              <div className="text-[10px] font-bold text-[#70452E]/70">Productos</div>
+              <div className="text-base font-extrabold font-mono text-[#3B261C]">{metrics.availProducts}</div>
+            </div>
+            <div className="rounded-xl bg-[#EAF7F5] p-2">
+              <div className="text-[10px] font-bold text-[#1F5650]/80">Insumos</div>
+              <div className="text-base font-extrabold font-mono text-[#1F5650]">{metrics.availSupplies}</div>
+            </div>
+            <div className="rounded-xl bg-[#FDEEF2] p-2">
+              <div className="text-[10px] font-bold text-[#C8436B]/85">Dif. caja</div>
+              <div
+                className={`text-base font-extrabold font-mono ${
+                  metrics.cashDiffTotal < 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
+                }`}
+              >
+                {formatSoles(metrics.cashDiffTotal)}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabbed Analytics Section (Clean, Uncluttered) */}
+      <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-extrabold text-[#3B261C]">Gráficos y análisis</h3>
+          <div className="inline-flex p-1 bg-[#FFF5E9] rounded-2xl gap-1">
+            {([
+              ['ventas', 'Ventas'],
+              ['pagos', 'Pagos y productos'],
+              ['equipo', 'Gastos y equipo'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setBossChartTab(key)}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  bossChartTab === key ? 'bg-white text-[#3B261C] shadow-xs' : 'text-[#70452E]/70 hover:text-[#3B261C]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5">
-          <h3 className="text-sm font-bold text-[#3B261C] mb-4">Ventas por método de pago (mes actual)</h3>
-          <div className="h-60">
-            {chartData.byPayment.every((d) => d.value === 0) ? (
-              <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
-                Aún no hay ventas este mes.
+        {bossChartTab === 'ventas' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="rounded-2xl border border-[#70452E]/10 p-4">
+              <h4 className="text-xs font-bold text-[#70452E] mb-3">Ventas últimos 7 días (S/)</h4>
+              <div className="h-60">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData.daily}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
+                    <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#70452E' }} />
+                    <YAxis tick={{ fontSize: 11, fill: '#70452E' }} />
+                    <Tooltip formatter={(v) => [formatSoles(Number(v)), 'Ventas']} />
+                    <Bar dataKey="total" fill="#F27D9E" radius={[8, 8, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={chartData.byPayment}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={52}
-                    outerRadius={86}
-                    paddingAngle={4}
-                    label={({ name, value }) => `${name}: ${formatSoles(Number(value))}`}
-                  >
-                    <Cell fill="#55B8AE" />
-                    <Cell fill="#A77AB4" />
-                  </Pie>
-                  <Tooltip formatter={(v) => formatSoles(Number(v))} />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
+            </div>
 
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5">
-          <h3 className="text-sm font-bold text-[#3B261C] mb-4">Productos más vendidos (unidades)</h3>
-          <div className="h-60">
-            {chartData.topProducts.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
-                Sin datos de ventas todavía.
+            <div className="rounded-2xl border border-[#70452E]/10 p-4">
+              <h4 className="text-xs font-bold text-[#70452E] mb-3">Ventas por mes (S/)</h4>
+              <div className="h-60">
+                {chartData.monthly.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
+                    Sin ventas registradas.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData.monthly}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#70452E' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#70452E' }} />
+                      <Tooltip formatter={(v) => formatSoles(Number(v))} />
+                      <Bar dataKey="total" fill="#A77AB4" radius={[8, 8, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData.topProducts} layout="vertical" margin={{ left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
-                  <XAxis type="number" tick={{ fontSize: 11, fill: '#70452E' }} />
-                  <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 10, fill: '#70452E' }} />
-                  <Tooltip />
-                  <Bar dataKey="qty" fill="#55B8AE" radius={[0, 8, 8, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5">
-          <h3 className="text-sm font-bold text-[#3B261C] mb-4">Gastos operativos por categoría</h3>
-          <div className="h-60">
-            {chartData.expByCat.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
-                Sin gastos operativos registrados.
+        {bossChartTab === 'pagos' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="rounded-2xl border border-[#70452E]/10 p-4">
+              <h4 className="text-xs font-bold text-[#70452E] mb-3">
+                Ventas por método de pago (mes actual)
+              </h4>
+              <div className="h-60">
+                {chartData.byPayment.every((d) => d.value === 0) ? (
+                  <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
+                    Aún no hay ventas este mes.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={chartData.byPayment}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={52}
+                        outerRadius={86}
+                        paddingAngle={4}
+                        label={({ name, value }) => `${name}: ${formatSoles(Number(value))}`}
+                      >
+                        <Cell fill="#55B8AE" />
+                        <Cell fill="#A77AB4" />
+                      </Pie>
+                      <Tooltip formatter={(v) => formatSoles(Number(v))} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={chartData.expByCat} dataKey="value" nameKey="name" outerRadius={84} label={({ name }) => name}>
-                    {chartData.expByCat.map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v) => formatSoles(Number(v))} />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
+            </div>
 
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5">
-          <h3 className="text-sm font-bold text-[#3B261C] mb-4">Ventas por mes (S/)</h3>
-          <div className="h-56">
-            {chartData.monthly.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
-                Sin ventas registradas.
+            <div className="rounded-2xl border border-[#70452E]/10 p-4">
+              <h4 className="text-xs font-bold text-[#70452E] mb-3">
+                Productos más vendidos (unidades)
+              </h4>
+              <div className="h-60">
+                {chartData.topProducts.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
+                    Sin datos de ventas todavía.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData.topProducts} layout="vertical" margin={{ left: 10 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: '#70452E' }} />
+                      <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 10, fill: '#70452E' }} />
+                      <Tooltip />
+                      <Bar dataKey="qty" fill="#55B8AE" radius={[0, 8, 8, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData.monthly}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#70452E' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#70452E' }} />
-                  <Tooltip formatter={(v) => formatSoles(Number(v))} />
-                  <Bar dataKey="total" fill="#A77AB4" radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5">
-          <h3 className="text-sm font-bold text-[#3B261C] mb-4">Ventas por colaborador (S/)</h3>
-          <div className="h-56">
-            {chartData.byCollab.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
-                Sin ventas por colaborador todavía.
+        {bossChartTab === 'equipo' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="rounded-2xl border border-[#70452E]/10 p-4">
+              <h4 className="text-xs font-bold text-[#70452E] mb-3">Ventas por colaborador (S/)</h4>
+              <div className="h-60">
+                {chartData.byCollab.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
+                    Sin ventas por colaborador todavía.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData.byCollab}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#70452E' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#70452E' }} />
+                      <Tooltip formatter={(v) => formatSoles(Number(v))} />
+                      <Bar dataKey="total" fill="#70452E" radius={[8, 8, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData.byCollab}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#EFE6DD" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#70452E' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#70452E' }} />
-                  <Tooltip formatter={(v) => formatSoles(Number(v))} />
-                  <Bar dataKey="total" fill="#70452E" radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+            </div>
+
+            <div className="rounded-2xl border border-[#70452E]/10 p-4">
+              <h4 className="text-xs font-bold text-[#70452E] mb-3">
+                Gastos operativos por categoría
+              </h4>
+              <div className="h-60">
+                {chartData.expByCat.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-sm text-[#70452E]/55">
+                    Sin gastos operativos registrados.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={chartData.expByCat} dataKey="value" nameKey="name" outerRadius={84} label={({ name }) => name}>
+                        {chartData.expByCat.map((_, i) => (
+                          <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(v) => formatSoles(Number(v))} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

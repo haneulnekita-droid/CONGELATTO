@@ -14,6 +14,7 @@ import {
   Receipt,
   RefreshCw,
   Settings,
+  ShieldAlert,
   ShoppingBag,
   Users,
   X,
@@ -53,14 +54,17 @@ export const AppShell: React.FC<Props> = ({
   const {
     profile,
     isBoss,
+    isWorkerSession,
     isLocalMode,
     activeActorName,
+    activeActorDni,
     activeActorColor,
+    workerAuthNotice,
     canRegisterExpenses,
     canRegisterEntries,
     signOutUser,
   } = useAuth();
-  const { alerts, cashSessions } = useData();
+  const { alerts, cashSessions, pendingDeletionsCount } = useData();
   const { showToast } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [connectingCloud, setConnectingCloud] = useState(false);
@@ -84,6 +88,13 @@ export const AppShell: React.FC<Props> = ({
     { id: 'asistencia', label: 'Asistencia', icon: Clock, visible: true },
     { id: 'inventario', label: 'Inventario', icon: Package, visible: true },
     { id: 'ingresos', label: 'Registrar ingresos', icon: PackagePlus, visible: isLocalMode || isBoss || canRegisterEntries },
+    {
+      id: 'solicitudes',
+      label: 'Solicitudes',
+      icon: ShieldAlert,
+      visible: true,
+      badge: isBoss ? pendingDeletionsCount : 0,
+    },
     { id: 'alertas', label: 'Alertas', icon: AlertTriangle, visible: isBoss || isLocalMode, badge: criticalAlertsCount },
     { id: 'colaboradores', label: 'Colaboradores', icon: Users, visible: isBoss },
     { id: 'reportes', label: 'Reportes', icon: FileBarChart2, visible: isBoss || isLocalMode },
@@ -134,7 +145,13 @@ export const AppShell: React.FC<Props> = ({
               CONGELATTO
             </div>
             <div className="text-[11px] font-medium text-[#70452E]/65 truncate">
-              {isBoss ? 'Administrador BOSS' : isLocalMode ? 'Turno rápido (local)' : 'Colaborador'}
+              {isBoss
+                ? 'Administrador BOSS'
+                : isWorkerSession
+                  ? `En vivo · DNI ${activeActorDni}`
+                  : isLocalMode
+                    ? 'Turno rápido (local)'
+                    : 'Colaborador'}
             </div>
           </div>
         </div>
@@ -258,7 +275,11 @@ export const AppShell: React.FC<Props> = ({
         {isLocalMode && (
           <div className="bg-[#EAF7F5] border-b border-[#55B8AE]/30 px-4 lg:px-7 py-2 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
             <span className="text-[#1F5650] font-medium">
-              Guardando en este dispositivo (<strong>modo rápido</strong>). Conecta Google cuando quieras sincronizar varios celulares.
+              {workerAuthNotice || (
+                <>
+                  Guardando en este dispositivo (<strong>modo rápido</strong>). Conecta Google cuando quieras sincronizar varios celulares.
+                </>
+              )}
             </span>
             <button
               type="button"
