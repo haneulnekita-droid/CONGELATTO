@@ -129,6 +129,22 @@ export interface WorkerSession {
   lastSeenAt?: unknown;
 }
 
+export type BossInviteStatus = 'pendiente' | 'activado';
+
+export interface BossInvite {
+  id: string;
+  email: string;
+  displayName: string;
+  dni?: string;
+  workerUid?: string;
+  status: BossInviteStatus;
+  grantedByUid: string;
+  grantedByName: string;
+  activatedByUid?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type DeletionTargetCollection = 'sales' | 'expenses';
 export type DeletionRequestStatus = 'pendiente' | 'aprobada' | 'rechazada';
 

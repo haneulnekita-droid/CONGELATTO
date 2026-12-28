@@ -127,9 +127,10 @@ service cloud.firestore {
 
     function isValidAdminRecord(d) {
       return d.keys().hasAll(['uid', 'email', 'grantedAt']) &&
-        d.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        d.keys().hasOnly(['uid', 'email', 'inviteId', 'grantedAt']) &&
         d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128 &&
         d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        optStr(d, 'inviteId', 128) &&
         d.grantedAt is timestamp;
     }
 
@@ -569,6 +570,35 @@ service cloud.firestore {
         d.updatedAt is timestamp;
     }
 
+    function isValidBossInvite(d) {
+      return d.keys().hasAll([
+          'email', 'displayName', 'status', 'grantedByUid',
+          'grantedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'email', 'displayName', 'dni', 'workerUid', 'status',
+          'grantedByUid', 'grantedByName', 'activatedByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100 &&
+        (!('dni' in d) || (d.dni is string && d.dni.size() == 8 && d.dni.matches('^[0-9]{8}$'))) &&
+        optStr(d, 'workerUid', 128) &&
+        d.status in ['pendiente', 'activado'] &&
+        d.grantedByUid is string && d.grantedByUid.size() >= 1 && d.grantedByUid.size() <= 128 &&
+        d.grantedByName is string && d.grantedByName.size() >= 1 && d.grantedByName.size() <= 100 &&
+        optStr(d, 'activatedByUid', 128) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function hasValidPendingBossInvite(inviteId) {
+      return isValidId(inviteId) &&
+        exists(/databases/$(database)/documents/boss_invites/$(inviteId)) &&
+        get(/databases/$(database)/documents/boss_invites/$(inviteId)).data.status == 'pendiente' &&
+        get(/databases/$(database)/documents/boss_invites/$(inviteId)).data.email == request.auth.token.email.lower();
+    }
+
     // -------------------------------------------------------------------------
     // Collections
     // -------------------------------------------------------------------------
@@ -611,9 +641,38 @@ service cloud.firestore {
       allow list: if isBoss();
       allow create: if isVerified() && isValidId(userId) && isValidAdminRecord(incoming()) &&
         incoming().grantedAt == request.time &&
-        (isBoss() || (isBootstrapBoss() && isOwner(userId) && incoming().uid == request.auth.uid));
+        (
+          isBoss() ||
+          (isBootstrapBoss() && isOwner(userId) && incoming().uid == request.auth.uid) ||
+          (
+            isOwner(userId) &&
+            incoming().uid == request.auth.uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            ('inviteId' in incoming()) &&
+            hasValidPendingBossInvite(incoming().inviteId)
+          )
+        );
       allow update: if false;
       allow delete: if isBoss() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /boss_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isBoss() ||
+        (isVerified() && existing().email == request.auth.token.email.lower())
+      );
+      allow list: if isBoss();
+      allow create: if isBoss() && isValidId(inviteId) && isValidBossInvite(incoming()) &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().status == 'pendiente' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isBoss() && isValidId(inviteId) && isValidBossInvite(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().grantedByUid == existing().grantedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isBoss() && isValidId(inviteId);
     }
 
     match /worker_sessions/{workerId} {

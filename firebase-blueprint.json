@@ -30,6 +30,7 @@
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "inviteId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "grantedAt"]
@@ -398,11 +399,30 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "targetType", "targetName", "urgency", "status", "reportedByUid", "reportedByName", "dateKey", "timeStr", "createdAt", "updatedAt"]
+    },
+    "BossInvite": {
+      "title": "BossInvite",
+      "description": "Autorización previa del BOSS por correo para promover a un colaborador a administrador BOSS.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "dni": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^[0-9]{8}$" },
+        "workerUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pendiente", "activado"] },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "activatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "status", "grantedByUid", "grantedByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Perfiles y permisos de usuarios." },
     "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Registro de administradores (BOSS)." },
+    "/boss_invites/{inviteId}": { "schema": { "$ref": "#/entities/BossInvite" }, "description": "Invitaciones de acceso BOSS por correo vinculadas por el administrador." },
     "/worker_sessions/{workerId}": { "schema": { "$ref": "#/entities/WorkerSession" }, "description": "Sesiones activas de colaboradores (nombre + DNI)." },
     "/settings/{settingId}": { "schema": { "$ref": "#/entities/ShopSettings" }, "description": "Configuración general de tienda." },
     "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Catálogo de productos terminados." },

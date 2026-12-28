@@ -107,6 +107,7 @@ export async function wipeAllCollaboratorRecords(params: {
       deletedCloudDocs += await deleteAllInCollection('users', {
         skipDocIds: new Set([params.actorUid]),
       });
+      deletedCloudDocs += await deleteAllInCollection('boss_invites');
       deletedCloudDocs += await deleteAllInCollection('settings');
     }
 

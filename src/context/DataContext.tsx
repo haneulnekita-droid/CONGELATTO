@@ -19,6 +19,7 @@ import type {
   AlertItem,
   AttendanceRecord,
   AuditLog,
+  BossInvite,
   CashSession,
   DeletionRequest,
   Expense,
@@ -47,6 +48,7 @@ interface DataContextValue {
   attendance: AttendanceRecord[];
   team: UserProfile[];
   workerSessions: WorkerSession[];
+  bossInvites: BossInvite[];
   deletionRequests: DeletionRequest[];
   pendingDeletionsCount: number;
   stockAlerts: StockAlert[];
@@ -92,6 +94,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [team, setTeam] = useState<UserProfile[]>([]);
   const [workerSessions, setWorkerSessions] = useState<WorkerSession[]>([]);
+  const [bossInvites, setBossInvites] = useState<BossInvite[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
   const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
@@ -111,6 +114,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAttendance(snap.attendance);
     setTeam([]);
     setWorkerSessions([]);
+    setBossInvites([]);
     setDeletionRequests(snap.deletionRequests);
     setStockAlerts(snap.stockAlerts);
     setAuditLogs(snap.auditLogs);
@@ -348,6 +352,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setWorkerSessions(rows);
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'worker_sessions'),
+        ),
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'boss_invites'), limit(100)),
+          (snap) => {
+            const rows = snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<BossInvite, 'id'>),
+            }));
+            rows.sort((a, b) => a.email.localeCompare(b.email));
+            setBossInvites(rows);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'boss_invites'),
         ),
       );
       unsubs.push(
@@ -618,6 +636,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         attendance,
         team,
         workerSessions,
+        bossInvites,
         deletionRequests,
         pendingDeletionsCount,
         stockAlerts,

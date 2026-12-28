@@ -11,6 +11,7 @@ import {
   testConnection,
 } from '../lib/firebase.ts';
 import { getLimaNowParts } from '../lib/format.ts';
+import { computeBossInviteId, normalizeInviteEmail } from '../lib/bossInvites.ts';
 import {
   BOOTSTRAP_BOSS_EMAIL,
   WORKER_COLORS,
@@ -419,6 +420,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const userRef = doc(db, 'users', fbUser.uid);
       try {
         const snap = await getDoc(userRef);
+        const normalizedEmail = normalizeInviteEmail(fbUser.email ?? '');
+        let promotedByInvite = false;
+
         if (isBootstrapBoss) {
           const adminRef = doc(db, 'admins', fbUser.uid);
           const adminSnap = await getDoc(adminRef);
@@ -429,22 +433,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               grantedAt: serverTimestamp(),
             });
           }
+        } else if (normalizedEmail) {
+          const adminRef = doc(db, 'admins', fbUser.uid);
+          const adminSnap = await getDoc(adminRef);
+          if (!adminSnap.exists()) {
+            try {
+              const inviteId = await computeBossInviteId(normalizedEmail);
+              const inviteRef = doc(db, 'boss_invites', inviteId);
+              const inviteSnap = await getDoc(inviteRef);
+              if (
+                inviteSnap.exists() &&
+                inviteSnap.data().status === 'pendiente' &&
+                normalizeInviteEmail(String(inviteSnap.data().email || '')) === normalizedEmail
+              ) {
+                await setDoc(adminRef, {
+                  uid: fbUser.uid,
+                  email: normalizedEmail,
+                  inviteId,
+                  grantedAt: serverTimestamp(),
+                });
+                await updateDoc(inviteRef, {
+                  status: 'activado',
+                  activatedByUid: fbUser.uid,
+                  updatedAt: serverTimestamp(),
+                });
+                promotedByInvite = true;
+              }
+            } catch {
+              // Non-invited user: ignore permission-denied when checking invite doc
+            }
+          } else {
+            promotedByInvite = true;
+          }
         }
+
+        const shouldBeBoss = isBootstrapBoss || promotedByInvite;
 
         if (snap.exists()) {
           const data = snap.data() as Omit<UserProfile, 'id'>;
-          setProfile({ id: snap.id, ...data });
+          if (shouldBeBoss && data.role !== 'boss') {
+            const promotedFields = {
+              role: 'boss' as const,
+              active: true,
+              canRegisterExpenses: true,
+              canRegisterEntries: true,
+              canAdjustInventory: true,
+              canViewOwnSalesOnly: false,
+              canOpenCloseCash: true,
+              updatedAt: serverTimestamp(),
+            };
+            await updateDoc(userRef, promotedFields);
+            setProfile({ id: snap.id, ...data, ...promotedFields });
+          } else {
+            setProfile({ id: snap.id, ...data });
+          }
         } else {
           const newProfile = {
             uid: fbUser.uid,
             email: (fbUser.email ?? '').slice(0, 160),
             displayName: (fbUser.displayName || fbUser.email?.split('@')[0] || 'Colaborador').slice(0, 100),
-            role: isBootstrapBoss ? ('boss' as const) : ('collaborator' as const),
+            role: shouldBeBoss ? ('boss' as const) : ('collaborator' as const),
             active: true,
-            canRegisterExpenses: isBootstrapBoss,
-            canRegisterEntries: isBootstrapBoss,
-            canAdjustInventory: isBootstrapBoss,
-            canViewOwnSalesOnly: !isBootstrapBoss,
+            canRegisterExpenses: shouldBeBoss,
+            canRegisterEntries: shouldBeBoss,
+            canAdjustInventory: shouldBeBoss,
+            canViewOwnSalesOnly: !shouldBeBoss,
             canOpenCloseCash: true,
             shiftStart: '09:00',
             shiftEnd: '21:00',
