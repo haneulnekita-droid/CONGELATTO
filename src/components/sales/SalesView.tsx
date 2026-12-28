@@ -32,6 +32,7 @@ import {
   seedOfficialCatalogLocal,
   updateLocalSnapshot,
 } from '../../lib/localStore.ts';
+import { INITIAL_PRODUCTS } from '../../lib/seedData.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useData } from '../../context/DataContext.tsx';
 import { useToast } from '../common/Toast.tsx';
@@ -92,7 +93,26 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cashInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeProducts = useMemo(() => products.filter((p) => p.active), [products]);
+  const usingFallbackCatalog = products.length === 0;
+  const activeProducts = useMemo<Product[]>(() => {
+    const live = products.filter((p) => p.active);
+    if (live.length > 0 || products.length > 0) return live;
+    // Fallback official menu so sales options are always available even before BOSS initializes catalog
+    return INITIAL_PRODUCTS.map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      presentation: p.presentation,
+      price: p.price,
+      internalCode: p.internalCode,
+      trackStock: false,
+      stock: 0,
+      minStock: p.minStock,
+      unit: p.unit,
+      active: true,
+      createdByUid: 'system_menu',
+    }));
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     if (selectedCategory === 'TODAS') return activeProducts;
@@ -127,18 +147,12 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
     return Array.from(set).sort((a, b) => a - b).slice(0, 6);
   }, [cartTotal]);
 
-  const canBypassStock = isBoss;
-
   const addToCart = (product: Product) => {
     setError('');
     setSuccessReceipt(null);
     setCart((prev) => {
       const existing = prev.find((l) => l.product.id === product.id);
       const nextQty = (existing?.quantity ?? 0) + 1;
-      if (product.trackStock && nextQty > product.stock && !canBypassStock) {
-        setError(`Stock insuficiente para ${product.name} (disponible: ${product.stock} ${product.unit}). Avisa al BOSS desde "Alertas de stock".`);
-        return prev;
-      }
       if (existing) {
         return prev.map((l) => (l.product.id === product.id ? { ...l, quantity: nextQty } : l));
       }
@@ -154,10 +168,6 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
           if (l.product.id !== productId) return l;
           const next = l.quantity + delta;
           if (next <= 0) return null;
-          if (l.product.trackStock && next > l.product.stock && !canBypassStock) {
-            setError(`Solo quedan ${l.product.stock} ${l.product.unit} de ${l.product.name}.`);
-            return l;
-          }
           return { ...l, quantity: next };
         })
         .filter((x): x is CartLine => x !== null),
@@ -384,23 +394,17 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
             if (!line.product.trackStock) continue;
             const pRef = doc(db, 'products', line.product.id);
             const pSnap = await tx.get(pRef);
-            if (!pSnap.exists()) throw new Error(`El producto ${line.product.name} ya no existe.`);
+            if (!pSnap.exists()) continue;
             const current = Number(pSnap.data().stock ?? 0);
-            if (current < line.quantity && !isBoss) {
-              throw new Error(`Stock insuficiente para ${line.product.name}. Disponible: ${current}.`);
-            }
             prodSnaps.set(line.product.id, current);
           }
 
           const supSnaps = new Map<string, number>();
-          for (const [supId, need] of recipeNeeds.entries()) {
+          for (const [supId] of recipeNeeds.entries()) {
             const sRef = doc(db, 'supplies', supId);
             const sSnap = await tx.get(sRef);
             if (!sSnap.exists()) continue;
             const current = Number(sSnap.data().stock ?? 0);
-            if (current < need.qty && !isBoss) {
-              throw new Error(`Insumo insuficiente (${need.name}). Disponible: ${current} ${need.unit}.`);
-            }
             supSnaps.set(supId, current);
           }
 
@@ -442,7 +446,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
           });
 
           for (const line of cart) {
-            if (!line.product.trackStock) continue;
+            if (!line.product.trackStock || !prodSnaps.has(line.product.id)) continue;
             const prevStock = prodSnaps.get(line.product.id) ?? 0;
             const newStock = Math.max(0, Number((prevStock - line.quantity).toFixed(4)));
             tx.update(doc(db, 'products', line.product.id), {
@@ -744,31 +748,48 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
               })}
             </div>
 
-            {activeProducts.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#70452E]/10 p-10 text-center space-y-3">
-                <ShoppingBag className="w-10 h-10 text-[#F27D9E] mx-auto opacity-80" />
-                <h3 className="text-lg font-bold text-[#3B261C]">Aún no hay productos cargados</h3>
-                <p className="text-sm text-[#70452E]/75 max-w-md mx-auto">
-                  {isLocalMode
-                    ? 'Carga el menú oficial de CONGELATTO en 1 clic (paletas, cremoladas, adoquines y helados).'
-                    : isBoss
-                      ? 'Ve a Configuración para cargar el catálogo oficial de CONGELATTO o agrega productos en Inventario.'
-                      : 'Solicita al administrador (BOSS) que cargue los productos disponibles.'}
-                </p>
-                {isLocalMode && (
+            {usingFallbackCatalog && (
+              <div className="bg-[#FFF5E9] border border-[#F27D9E]/35 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#70452E]">
+                <span>
+                  Mostrando el <strong>menú oficial CONGELATTO</strong> para que siempre puedas vender. Cuando el BOSS cargue o abastezca el inventario, aquí verás el stock en tiempo real.
+                </span>
+                {isLocalMode ? (
                   <button
                     type="button"
                     onClick={() => {
                       seedOfficialCatalogLocal(activeActorId, activeActorName);
-                      showToast('¡Menú oficial CONGELATTO cargado listo para vender!', 'success');
+                      showToast('¡Menú oficial CONGELATTO guardado con control de stock!', 'success');
                     }}
-                    className="min-h-[48px] px-6 rounded-2xl bg-[#F27D9E] text-white font-bold hover:bg-[#D95980] inline-flex items-center gap-2 cursor-pointer"
+                    className="min-h-[36px] px-3.5 rounded-xl bg-[#F27D9E] text-white font-bold hover:bg-[#D95980] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4" />
-                    Cargar menú oficial CONGELATTO
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Activar stock
                   </button>
+                ) : (
+                  isBoss &&
+                  onGoToSettings && (
+                    <button
+                      type="button"
+                      onClick={onGoToSettings}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-[#F27D9E] text-white font-bold hover:bg-[#D95980] shrink-0 cursor-pointer"
+                    >
+                      Cargar inventario
+                    </button>
+                  )
                 )}
-                {!isLocalMode && isBoss && onGoToSettings && (
+              </div>
+            )}
+
+            {activeProducts.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-[#70452E]/10 p-10 text-center space-y-3">
+                <ShoppingBag className="w-10 h-10 text-[#F27D9E] mx-auto opacity-80" />
+                <h3 className="text-lg font-bold text-[#3B261C]">No hay productos activos</h3>
+                <p className="text-sm text-[#70452E]/75 max-w-md mx-auto">
+                  {isBoss
+                    ? 'Activa productos en Inventario o carga el menú oficial desde Configuración.'
+                    : 'Solicita al administrador (BOSS) que active los productos disponibles.'}
+                </p>
+                {isBoss && onGoToSettings && (
                   <button
                     onClick={onGoToSettings}
                     className="min-h-[46px] px-6 rounded-2xl bg-[#F27D9E] text-white font-semibold hover:bg-[#D95980] cursor-pointer"
@@ -783,14 +804,18 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
                   const tint = CATEGORY_TINTS[p.category];
                   const inCart = cart.find((l) => l.product.id === p.id)?.quantity ?? 0;
                   const outOfStock = p.trackStock && p.stock <= 0;
+                  const lowStock = p.trackStock && p.stock > 0 && p.stock <= p.minStock;
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      disabled={outOfStock && !canBypassStock}
                       onClick={() => addToCart(p)}
-                      className={`text-left p-4 rounded-3xl border bg-white hover:bg-[#FFF9F2] active:scale-[0.98] transition-all flex flex-col justify-between min-h-[126px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                        inCart > 0 ? 'border-[#F27D9E] ring-2 ring-[#F27D9E]/20' : tint.border
+                      className={`text-left p-4 rounded-3xl border bg-white hover:bg-[#FFF9F2] active:scale-[0.98] transition-all flex flex-col justify-between min-h-[126px] cursor-pointer ${
+                        inCart > 0
+                          ? 'border-[#F27D9E] ring-2 ring-[#F27D9E]/20'
+                          : outOfStock
+                            ? 'border-[#DC2626]/35'
+                            : tint.border
                       }`}
                     >
                       <div className="w-full">
@@ -812,19 +837,23 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
                           {formatSoles(p.price)}
                         </span>
                         <span
-                          className={`text-[11px] font-semibold tabular-nums ${
+                          className={`text-[11px] font-semibold tabular-nums text-right ${
                             inCart > 0
                               ? 'text-[#D95980]'
                               : outOfStock
                                 ? 'text-[#DC2626]'
-                                : 'text-[#379187]'
+                                : lowStock
+                                  ? 'text-[#B45309]'
+                                  : 'text-[#379187]'
                           }`}
                         >
                           {inCart > 0
                             ? `${inCart} en carrito`
                             : p.trackStock
-                              ? `${p.stock} disp.`
-                              : 'Libre'}
+                              ? outOfStock
+                                ? '0 disp.'
+                                : `${p.stock} disp.`
+                              : 'Disponible'}
                         </span>
                       </div>
                     </button>

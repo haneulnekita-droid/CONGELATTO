@@ -98,7 +98,7 @@ export const AppShell: React.FC<Props> = ({
       badge: isBoss ? pendingDeletionsCount : 0,
     },
     { id: 'colaboradores', label: 'Colaboradores', icon: Users, visible: isBoss },
-    { id: 'reportes', label: 'Reportes', icon: FileBarChart2, visible: isBoss },
+    { id: 'reportes', label: isBoss ? 'Reportes' : 'Reporte del día', icon: FileBarChart2, visible: true },
     { id: 'historial', label: 'Historial', icon: History, visible: isBoss },
     { id: 'configuracion', label: 'Configuración', icon: Settings, visible: isBoss },
   ];

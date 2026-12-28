@@ -102,7 +102,18 @@ export async function testConnection(): Promise<boolean> {
 }
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleProvider);
-export const signInAsAnonymousWorker = () => signInAnonymously(auth);
+export const signInAsAnonymousWorker = async () => {
+  try {
+    return await signInAnonymously(auth);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('DB_TIMEOUT') || msg.includes('auth/internal-error')) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      return await signInAnonymously(auth);
+    }
+    throw err;
+  }
+};
 export const signInWithEmail = (email: string, password: string) =>
   signInWithEmailAndPassword(auth, email.trim(), password);
 export const registerWithEmail = async (email: string, password: string, displayName: string) => {

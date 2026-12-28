@@ -112,13 +112,13 @@ const TAB_LABELS: { key: ReportTab; label: string }[] = [
 ];
 
 export const ReportsView: React.FC = () => {
-  const { isBoss, isLocalMode } = useAuth();
+  const { isBoss, isLocalMode, activeActorName, activeActorDni } = useAuth();
   const { sales, expenses, products, supplies, stockEntries, movements, attendance, cashSessions, team } = useData();
   const { showToast } = useToast();
 
   const { dateKey: todayKey, monthKey } = getLimaNowParts();
   const [tab, setTab] = useState<ReportTab>('resumen');
-  const [mode, setMode] = useState<'dia' | 'mes' | 'rango'>('mes');
+  const [mode, setMode] = useState<'dia' | 'mes' | 'rango'>(isBoss ? 'mes' : 'dia');
   const [dayVal, setDayVal] = useState(todayKey);
   const [monthVal, setMonthVal] = useState(monthKey);
   const [fromDate, setFromDate] = useState(`${monthKey}-01`);
@@ -352,9 +352,271 @@ export const ReportsView: React.FC = () => {
   }, [filtered]);
 
   if (!isBoss) {
+    const daySales = sales.filter((s) => s.dateKey === dayVal);
+    const validDaySales = daySales.filter((s) => s.status === 'completada');
+    const dayExpenses = expenses.filter((e) => e.dateKey === dayVal);
+    const validDayExpenses = dayExpenses.filter((e) => e.status === 'activo');
+    const dayCash = cashSessions.filter((c) => c.dateKey === dayVal);
+    const dayAtt = attendance.find((a) => a.dateKey === dayVal);
+
+    const totalSales = validDaySales.reduce((acc, s) => acc + s.total, 0);
+    const cashSales = validDaySales
+      .filter((s) => s.paymentMethod === 'efectivo')
+      .reduce((acc, s) => acc + s.total, 0);
+    const yapeSales = validDaySales
+      .filter((s) => s.paymentMethod === 'yape')
+      .reduce((acc, s) => acc + s.total, 0);
+    const totalExpenses = validDayExpenses.reduce((acc, e) => acc + e.amount, 0);
+    const netCash =
+      cashSales -
+      validDayExpenses
+        .filter((e) => e.paymentMethod === 'efectivo')
+        .reduce((acc, e) => acc + e.amount, 0);
+
+    const exportCollaboratorPdf = async () => {
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+      const logo = await loadLogoDataUrl();
+      if (logo) {
+        pdf.addImage(logo, 'JPEG', 40, 28, 52, 52);
+      }
+      pdf.setFontSize(17);
+      pdf.setTextColor('#70452E');
+      pdf.text('CONGELATTO — Reporte del Día', 104, 48);
+      pdf.setFontSize(10);
+      pdf.setTextColor('#555555');
+      pdf.text(
+        `Fecha: ${formatLimaDisplayDate(dayVal)} · Colaborador: ${activeActorName}${activeActorDni ? ` (DNI ${activeActorDni})` : ''}`,
+        104,
+        66,
+      );
+      if (dayAtt) {
+        pdf.text(
+          `Asistencia: Entrada ${dayAtt.checkInTime || '—'} · Salida ${dayAtt.checkOutTime || 'Pendiente'} (${formatMinutesToHours(dayAtt.workedMinutes)})`,
+          104,
+          81,
+        );
+      }
+
+      const lastY = () => (pdf as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 180;
+
+      autoTable(pdf, {
+        startY: 102,
+        head: [['Resumen de mi día', 'Importe']],
+        body: [
+          ['Cantidad de ventas completadas', String(validDaySales.length)],
+          ['Ventas totales', formatSoles(totalSales)],
+          ['Ventas en efectivo', formatSoles(cashSales)],
+          ['Ventas por Yape', formatSoles(yapeSales)],
+          ['Gastos e insumos registrados', formatSoles(totalExpenses)],
+          ['Efectivo neto (ventas efec. − gastos efec.)', formatSoles(netCash)],
+        ],
+        headStyles: { fillColor: [242, 125, 158] },
+      });
+
+      if (daySales.length > 0) {
+        autoTable(pdf, {
+          startY: lastY() + 18,
+          head: [['Hora', 'Código', 'Detalle', 'Pago', 'Estado', 'Total']],
+          body: daySales.map((s) => [
+            s.timeStr.slice(0, 5),
+            s.code,
+            s.items.map((i) => `${i.quantity}× ${i.name}`).join(', '),
+            s.paymentMethod.toUpperCase(),
+            s.status === 'anulada' ? 'Anulada' : 'OK',
+            formatSoles(s.total),
+          ]),
+          headStyles: { fillColor: [85, 184, 174] },
+          styles: { fontSize: 8.5 },
+        });
+      }
+
+      if (dayExpenses.length > 0) {
+        autoTable(pdf, {
+          startY: lastY() + 18,
+          head: [['Hora', 'Concepto', 'Categoría', 'Pago', 'Estado', 'Importe']],
+          body: dayExpenses.map((e) => [
+            e.timeStr.slice(0, 5),
+            e.concept,
+            e.category,
+            e.paymentMethod.toUpperCase(),
+            e.status === 'anulado' ? 'Anulado' : 'OK',
+            formatSoles(e.amount),
+          ]),
+          headStyles: { fillColor: [167, 122, 180] },
+          styles: { fontSize: 8.5 },
+        });
+      }
+
+      if (dayCash.length > 0) {
+        autoTable(pdf, {
+          startY: lastY() + 18,
+          head: [['Caja', 'Inicial', 'Esperado', 'Contado', 'Diferencia', 'Estado']],
+          body: dayCash.map((c) => [
+            c.code,
+            formatSoles(c.openingAmount),
+            formatSoles(c.expectedCash),
+            c.countedCash !== undefined ? formatSoles(c.countedCash) : '—',
+            c.difference !== undefined ? formatSoles(c.difference) : '—',
+            c.status,
+          ]),
+          headStyles: { fillColor: [112, 69, 46] },
+          styles: { fontSize: 8.5 },
+        });
+      }
+
+      const safeName = activeActorName.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 24) || 'turno';
+      pdf.save(`CONGELATTO_Reporte_${dayVal}_${safeName}.pdf`);
+      showToast('Reporte PDF del día descargado correctamente.', 'success');
+    };
+
     return (
-      <div className="bg-white rounded-3xl border border-[#70452E]/10 p-10 text-center text-sm text-[#70452E]">
-        Acceso exclusivo para el administrador BOSS.
+      <div className="space-y-5">
+        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#3B261C]">Mi reporte del día</h2>
+              <p className="text-xs text-[#70452E]/75">
+                {activeActorName}
+                {activeActorDni ? ` · DNI ${activeActorDni}` : ''} · Descarga tu resumen diario en PDF
+              </p>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#70452E]/70 mb-1">Fecha</label>
+              <input
+                type="date"
+                value={dayVal}
+                onChange={(e) => setDayVal(e.target.value)}
+                className="min-h-[42px] px-3 rounded-xl border border-[#70452E]/20 text-sm bg-white"
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void exportCollaboratorPdf()}
+            className="min-h-[48px] px-5 rounded-2xl bg-[#F27D9E] hover:bg-[#D95980] text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+          >
+            <FileText className="w-4 h-4" />
+            Descargar reporte del día (PDF)
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white rounded-2xl border border-[#F27D9E]/30 p-4">
+            <div className="text-xs text-[#70452E]/70">Mis ventas ({validDaySales.length})</div>
+            <div className="text-2xl font-extrabold font-mono tabular-nums text-[#C8436B] mt-1">
+              {formatSoles(totalSales)}
+            </div>
+          </div>
+          <div className="bg-[#EAF7F5] rounded-2xl border border-[#55B8AE]/30 p-4">
+            <div className="text-xs text-[#235F59]">Efectivo</div>
+            <div className="text-2xl font-extrabold font-mono tabular-nums text-[#1F5650] mt-1">
+              {formatSoles(cashSales)}
+            </div>
+          </div>
+          <div className="bg-[#F5EFF7] rounded-2xl border border-[#A77AB4]/30 p-4">
+            <div className="text-xs text-[#5C3D67]">Yape</div>
+            <div className="text-2xl font-extrabold font-mono tabular-nums text-[#5C3D67] mt-1">
+              {formatSoles(yapeSales)}
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#70452E]/15 p-4">
+            <div className="text-xs text-[#70452E]/70">Mis gastos ({validDayExpenses.length})</div>
+            <div className="text-2xl font-extrabold font-mono tabular-nums text-[#991B1B] mt-1">
+              {formatSoles(totalExpenses)}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 space-y-3 overflow-x-auto">
+          <h3 className="text-sm font-bold text-[#3B261C]">
+            Ventas del {formatLimaDisplayDate(dayVal)} ({daySales.length})
+          </h3>
+          {daySales.length === 0 ? (
+            <p className="text-xs text-[#70452E]/65 py-4 text-center">
+              No hay ventas registradas en esta fecha.
+            </p>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#70452E]/10 text-left text-[#70452E]/70">
+                  <th className="py-2 pr-3">Hora</th>
+                  <th className="py-2 pr-3">Código</th>
+                  <th className="py-2 pr-3">Detalle</th>
+                  <th className="py-2 pr-3">Pago</th>
+                  <th className="py-2 pr-3">Estado</th>
+                  <th className="py-2 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#70452E]/8">
+                {daySales.map((s) => (
+                  <tr key={s.id} className={s.status === 'anulada' ? 'opacity-55 line-through' : ''}>
+                    <td className="py-2 pr-3 font-mono whitespace-nowrap">{s.timeStr.slice(0, 5)}</td>
+                    <td className="py-2 pr-3 font-mono">{s.code}</td>
+                    <td className="py-2 pr-3">{s.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</td>
+                    <td className="py-2 pr-3 uppercase font-semibold">{s.paymentMethod}</td>
+                    <td className="py-2 pr-3">{s.status === 'anulada' ? 'Anulada' : 'OK'}</td>
+                    <td className="py-2 text-right font-mono font-bold">{formatSoles(s.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 space-y-3 overflow-x-auto">
+          <h3 className="text-sm font-bold text-[#3B261C]">
+            Gastos del {formatLimaDisplayDate(dayVal)} ({dayExpenses.length})
+          </h3>
+          {dayExpenses.length === 0 ? (
+            <p className="text-xs text-[#70452E]/65 py-4 text-center">
+              No hay gastos registrados en esta fecha.
+            </p>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#70452E]/10 text-left text-[#70452E]/70">
+                  <th className="py-2 pr-3">Hora</th>
+                  <th className="py-2 pr-3">Concepto</th>
+                  <th className="py-2 pr-3">Categoría</th>
+                  <th className="py-2 pr-3">Pago</th>
+                  <th className="py-2 text-right">Importe</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#70452E]/8">
+                {dayExpenses.map((e) => (
+                  <tr key={e.id} className={e.status === 'anulado' ? 'opacity-55 line-through' : ''}>
+                    <td className="py-2 pr-3 font-mono whitespace-nowrap">{e.timeStr.slice(0, 5)}</td>
+                    <td className="py-2 pr-3 font-semibold">{e.concept}</td>
+                    <td className="py-2 pr-3">{e.category}</td>
+                    <td className="py-2 pr-3 uppercase font-semibold">{e.paymentMethod}</td>
+                    <td className="py-2 text-right font-mono font-bold">{formatSoles(e.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {(dayCash.length > 0 || dayAtt) && (
+          <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {dayAtt && (
+              <div className="rounded-2xl bg-[#FFF9F2] p-4 space-y-1">
+                <div className="font-bold text-[#3B261C]">Mi asistencia</div>
+                <div>Entrada: <strong className="font-mono">{dayAtt.checkInTime || '—'}</strong></div>
+                <div>Salida: <strong className="font-mono">{dayAtt.checkOutTime || 'Pendiente'}</strong></div>
+                <div>Horas trabajadas: <strong className="font-mono">{formatMinutesToHours(dayAtt.workedMinutes)}</strong></div>
+              </div>
+            )}
+            {dayCash.map((c) => (
+              <div key={c.id} className="rounded-2xl bg-[#EAF7F5] p-4 space-y-1 text-[#1F5650]">
+                <div className="font-bold">Caja {c.code}</div>
+                <div>Inicial: <strong className="font-mono">{formatSoles(c.openingAmount)}</strong> · Esperado: <strong className="font-mono">{formatSoles(c.expectedCash)}</strong></div>
+                <div>Contado: <strong className="font-mono">{c.countedCash !== undefined ? formatSoles(c.countedCash) : 'Sin cerrar'}</strong></div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

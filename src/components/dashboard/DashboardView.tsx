@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
+  FileText,
   LogOut,
   Package,
   PackagePlus,
@@ -647,6 +648,17 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
             </div>
             <div className="text-lg font-extrabold">Mis solicitudes</div>
             <div className="text-xs opacity-85 mt-1">Pedir corrección o eliminación al BOSS</div>
+          </button>
+
+          <button
+            onClick={() => onNavigate('reportes')}
+            className="card-pop bg-[#FDEEF2] border-2 border-[#F27D9E]/35 rounded-3xl p-6 text-left hover:bg-[#D95980] hover:text-white group cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-white text-[#C8436B] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
+              <FileText className="w-6 h-6" />
+            </div>
+            <div className="text-lg font-extrabold">Reporte del día (PDF)</div>
+            <div className="text-xs opacity-85 mt-1">Descarga el resumen de tu turno en PDF</div>
           </button>
         </div>
       </div>

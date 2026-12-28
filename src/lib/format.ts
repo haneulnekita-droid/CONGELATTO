@@ -186,6 +186,12 @@ export function getSafeErrorMessage(err: unknown, fallback = 'Ocurrió un error 
     if (err.message.includes('auth/popup-closed-by-user')) {
       return 'Inicio de sesión cancelado.';
     }
+    if (err.message.includes('DB_TIMEOUT') || err.message.includes('auth/internal-error')) {
+      return 'El servidor de autenticación tardó demasiado en responder. Es una falla temporal de Firebase; espera unos segundos e intenta de nuevo.';
+    }
+    if (err.message.includes('auth/network-request-failed')) {
+      return 'Sin conexión con el servidor de inicio de sesión. Revisa tu internet e intenta nuevamente.';
+    }
     try {
       const parsed = JSON.parse(err.message) as { error?: string };
       if (parsed?.error) return parsed.error;
