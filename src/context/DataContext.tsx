@@ -27,6 +27,7 @@ import type {
   Recipe,
   Sale,
   ShopSettings,
+  StockAlert,
   StockEntry,
   Supply,
   UserProfile,
@@ -48,6 +49,8 @@ interface DataContextValue {
   workerSessions: WorkerSession[];
   deletionRequests: DeletionRequest[];
   pendingDeletionsCount: number;
+  stockAlerts: StockAlert[];
+  pendingStockAlertsCount: number;
   auditLogs: AuditLog[];
   alerts: AlertItem[];
   activeCashSession: CashSession | null;
@@ -90,6 +93,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [team, setTeam] = useState<UserProfile[]>([]);
   const [workerSessions, setWorkerSessions] = useState<WorkerSession[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
+  const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -108,6 +112,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setTeam([]);
     setWorkerSessions([]);
     setDeletionRequests(snap.deletionRequests);
+    setStockAlerts(snap.stockAlerts);
     setAuditLogs(snap.auditLogs);
     setLoadingData(false);
   }, []);
@@ -135,6 +140,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setTeam([]);
       setWorkerSessions([]);
       setDeletionRequests([]);
+      setStockAlerts([]);
       setAuditLogs([]);
       setLoadingData(false);
       return;
@@ -261,21 +267,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ),
     );
 
-    // 9. Cash sessions
-    const cashQuery = isBoss
-      ? query(collection(db, 'cash_sessions'), limit(120))
-      : query(collection(db, 'cash_sessions'), where('collaboratorUid', '==', uid), limit(40));
-    unsubs.push(
-      onSnapshot(
-        cashQuery,
-        (snap) => {
-          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashSession, 'id'>) }));
-          rows.sort((a, b) => `${b.dateKey} ${b.openedAtStr}`.localeCompare(`${a.dateKey} ${a.openedAtStr}`));
-          setCashSessions(rows);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'cash_sessions'),
-      ),
-    );
+    // 9. Cash sessions handled in dedicated effect below to react to cashMode without resetting other listeners
 
     // 10. Attendance
     const attQuery = isBoss
@@ -309,6 +301,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setDeletionRequests(rows);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'deletion_requests'),
+      ),
+    );
+
+    // 11b. Low-stock alerts reported by collaborators (BOSS sees all; collaborator sees own)
+    const stockAlertQuery = isBoss
+      ? query(collection(db, 'stock_alerts'), limit(150))
+      : query(collection(db, 'stock_alerts'), where('reportedByUid', '==', uid), limit(60));
+    unsubs.push(
+      onSnapshot(
+        stockAlertQuery,
+        (snap) => {
+          const rows = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<StockAlert, 'id'>),
+          }));
+          rows.sort((a, b) => `${b.dateKey} ${b.timeStr}`.localeCompare(`${a.dateKey} ${a.timeStr}`));
+          setStockAlerts(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'stock_alerts'),
       ),
     );
 
@@ -356,6 +367,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubs.forEach((fn) => fn());
     };
   }, [authReady, uid, isBoss, isWorkerSession, isLocalMode, isCloudConnected, loadFromLocal, profileActive, needsEmailVerification]);
+
+  // Dedicated cash_sessions listener supporting shared mode for collaborators
+  const cashMode = settings?.cashMode ?? 'individual';
+  useEffect(() => {
+    if (!authReady || isLocalMode) return;
+    if (!isCloudConnected || !uid || needsEmailVerification || (!isBoss && !profileActive && !isWorkerSession)) {
+      return;
+    }
+    const cashQuery = isBoss
+      ? query(collection(db, 'cash_sessions'), limit(120))
+      : cashMode === 'shared'
+        ? query(collection(db, 'cash_sessions'), where('mode', '==', 'shared'), limit(40))
+        : query(collection(db, 'cash_sessions'), where('collaboratorUid', '==', uid), limit(40));
+    return onSnapshot(
+      cashQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashSession, 'id'>) }));
+        rows.sort((a, b) => `${b.dateKey} ${b.openedAtStr}`.localeCompare(`${a.dateKey} ${a.openedAtStr}`));
+        setCashSessions(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'cash_sessions'),
+    );
+  }, [authReady, uid, isBoss, isWorkerSession, isLocalMode, isCloudConnected, profileActive, needsEmailVerification, cashMode]);
 
   // Real-time calculated stock & expiry alerts
   const alerts = useMemo<AlertItem[]>(() => {
@@ -564,6 +598,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [deletionRequests],
   );
 
+  const pendingStockAlertsCount = useMemo(
+    () => stockAlerts.filter((a) => a.status === 'pendiente').length,
+    [stockAlerts],
+  );
+
   return (
     <DataContext.Provider
       value={{
@@ -581,6 +620,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         workerSessions,
         deletionRequests,
         pendingDeletionsCount,
+        stockAlerts,
+        pendingStockAlertsCount,
         auditLogs,
         alerts,
         activeCashSession,

@@ -11,6 +11,7 @@ import type {
   Recipe,
   Sale,
   ShopSettings,
+  StockAlert,
   StockEntry,
   Supply,
 } from '../types/index.ts';
@@ -28,6 +29,7 @@ export interface LocalSnapshot {
   attendance: AttendanceRecord[];
   auditLogs: AuditLog[];
   deletionRequests: DeletionRequest[];
+  stockAlerts: StockAlert[];
 }
 
 const STORAGE_KEY = 'congelatto_local_db_v1';
@@ -60,6 +62,7 @@ function createEmptySnapshot(): LocalSnapshot {
     attendance: [],
     auditLogs: [],
     deletionRequests: [],
+    stockAlerts: [],
   };
 }
 
@@ -81,6 +84,7 @@ export function readLocalSnapshot(): LocalSnapshot {
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       deletionRequests: Array.isArray(parsed.deletionRequests) ? parsed.deletionRequests : [],
+      stockAlerts: Array.isArray(parsed.stockAlerts) ? parsed.stockAlerts : [],
     };
   } catch {
     return createEmptySnapshot();
@@ -115,6 +119,7 @@ export function updateLocalSnapshot(updater: (draft: LocalSnapshot) => LocalSnap
     attendance: [...current.attendance],
     auditLogs: [...current.auditLogs],
     deletionRequests: [...current.deletionRequests],
+    stockAlerts: [...current.stockAlerts],
   });
   writeLocalSnapshot(next);
   return next;

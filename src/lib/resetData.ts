@@ -20,6 +20,7 @@ const OPERATIONAL_COLLECTIONS = [
   'stock_entries',
   'inventory_movements',
   'deletion_requests',
+  'stock_alerts',
   'worker_sessions',
   'audit_logs',
 ] as const;
@@ -135,6 +136,7 @@ export async function wipeAllCollaboratorRecords(params: {
     draft.stockEntries = [];
     draft.movements = [];
     draft.deletionRequests = [];
+    draft.stockAlerts = [];
     draft.auditLogs = [];
     if (wipeCatalog) {
       draft.products = [];

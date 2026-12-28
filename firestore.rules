@@ -78,7 +78,7 @@ service cloud.firestore {
     }
 
     function canEntries() {
-      return isBoss() || isAnonymousWorker() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterEntries == true);
+      return isBoss() || (hasActiveProfile() && get(userProfilePath()).data.canRegisterEntries == true);
     }
 
     function canAdjustInv() {
@@ -534,6 +534,41 @@ service cloud.firestore {
         d.updatedAt is timestamp;
     }
 
+    function isValidStockAlert(d) {
+      return d.keys().hasAll([
+          'code', 'targetType', 'targetName', 'urgency', 'status',
+          'reportedByUid', 'reportedByName', 'dateKey', 'timeStr',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'code', 'targetType', 'targetId', 'targetName', 'category',
+          'urgency', 'currentStock', 'unit', 'note', 'status',
+          'reportedByUid', 'reportedByName', 'reportedByDni',
+          'resolvedByUid', 'resolvedByName', 'resolvedAtStr',
+          'dateKey', 'timeStr', 'createdAt', 'updatedAt'
+        ]) &&
+        d.code is string && d.code.size() <= 40 &&
+        d.targetType in ['product', 'supply', 'otro'] &&
+        optStr(d, 'targetId', 128) &&
+        d.targetName is string && d.targetName.size() >= 2 && d.targetName.size() <= 120 &&
+        optStr(d, 'category', 60) &&
+        d.urgency in ['bajo', 'agotado'] &&
+        optNum(d, 'currentStock') &&
+        optStr(d, 'unit', 30) &&
+        optStr(d, 'note', 400) &&
+        d.status in ['pendiente', 'atendida'] &&
+        d.reportedByUid is string && d.reportedByUid.size() >= 1 && d.reportedByUid.size() <= 128 &&
+        d.reportedByName is string && d.reportedByName.size() >= 1 && d.reportedByName.size() <= 100 &&
+        optStr(d, 'reportedByDni', 8) &&
+        optStr(d, 'resolvedByUid', 128) &&
+        optStr(d, 'resolvedByName', 100) &&
+        optStr(d, 'resolvedAtStr', 40) &&
+        d.dateKey is string && d.dateKey.size() == 10 &&
+        d.timeStr is string && d.timeStr.size() <= 12 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collections
     // -------------------------------------------------------------------------
@@ -827,6 +862,28 @@ service cloud.firestore {
           'status', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'reviewedAtStr', 'updatedAt'
         ]);
       allow delete: if isBoss() && isValidId(requestId);
+    }
+
+    match /stock_alerts/{alertId} {
+      allow get: if isValidId(alertId) && (isBoss() || (isSignedIn() && existing().reportedByUid == request.auth.uid));
+      allow list: if isBoss() || (isSignedIn() && existing().reportedByUid == request.auth.uid);
+      allow create: if isVerifiedOrWorker() && isValidId(alertId) && isValidStockAlert(incoming()) &&
+        canOperate() &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().status == 'pendiente' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isBoss() && isValidId(alertId) && isValidStockAlert(incoming()) &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pendiente' &&
+        incoming().status == 'atendida' &&
+        incoming().resolvedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'resolvedByUid', 'resolvedByName', 'resolvedAtStr', 'updatedAt'
+        ]);
+      allow delete: if isBoss() && isValidId(alertId);
     }
 
     match /audit_logs/{logId} {

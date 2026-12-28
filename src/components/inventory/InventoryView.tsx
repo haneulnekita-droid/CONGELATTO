@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDownCircle,
+  Bell,
   Edit3,
   Package,
   Plus,
@@ -29,6 +30,7 @@ import {
   safeDocId,
 } from '../../lib/format.ts';
 import { appendLocalAudit, updateLocalSnapshot } from '../../lib/localStore.ts';
+import { submitStockAlert } from '../../lib/stockAlerts.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useData } from '../../context/DataContext.tsx';
 import { useToast } from '../common/Toast.tsx';
@@ -53,13 +55,15 @@ function stockBadge(stock: number, minStock: number, track = true) {
 }
 
 export const InventoryView: React.FC = () => {
-  const { user, profile, isBoss, isLocalMode, activeActorId, activeActorName, canAdjustInventory } = useAuth();
+  const { user, profile, isBoss, isLocalMode, activeActorId, activeActorName, activeActorDni, canAdjustInventory } = useAuth();
   const { products, supplies, recipes, movements } = useData();
   const { showToast } = useToast();
-  const canManageCatalog = isBoss || isLocalMode;
+  const canManageCatalog = isBoss;
 
   const [tab, setTab] = useState<'productos' | 'insumos' | 'recetas' | 'movimientos'>('productos');
   const [search, setSearch] = useState('');
+  const [supplyCatFilter, setSupplyCatFilter] = useState<string>('Todos');
+  const [alertingId, setAlertingId] = useState<string | null>(null);
 
   // Product modal
   const [prodModal, setProdModal] = useState<{ open: boolean; editing: Product | null }>({ open: false, editing: null });
@@ -505,13 +509,52 @@ export const InventoryView: React.FC = () => {
     );
   }, [products, search]);
 
+  const handleQuickAlert = async (params: {
+    targetType: 'product' | 'supply';
+    targetId: string;
+    targetName: string;
+    category: string;
+    stock: number;
+    unit: string;
+  }) => {
+    setAlertingId(params.targetId);
+    try {
+      await submitStockAlert({
+        targetType: params.targetType,
+        targetId: params.targetId,
+        targetName: params.targetName,
+        category: params.category,
+        urgency: params.stock <= 0 ? 'agotado' : 'bajo',
+        currentStock: params.stock,
+        unit: params.unit,
+        reportedByUid: isLocalMode ? activeActorId : user?.uid || activeActorId,
+        reportedByName: activeActorName,
+        reportedByDni: activeActorDni || undefined,
+        userEmail: profile?.email,
+        isLocalMode,
+      });
+      showToast(`¡Alerta enviada al BOSS: ${params.targetName}!`, 'success');
+    } catch (err) {
+      showToast(getSafeErrorMessage(err, 'No se pudo enviar la alerta.'), 'error');
+    } finally {
+      setAlertingId(null);
+    }
+  };
+
+  const supplyFilterChips = useMemo(() => {
+    const base = ['Todos', 'Helados por litro', 'Toppings', 'Limpieza', 'Envases y Descartables'];
+    const extras = Array.from(new Set(supplies.map((s) => s.category))).filter((c) => !base.includes(c));
+    return [...base, ...extras];
+  }, [supplies]);
+
   const filteredSupplies = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return supplies;
-    return supplies.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q),
-    );
-  }, [supplies, search]);
+    return supplies.filter((s) => {
+      if (supplyCatFilter !== 'Todos' && s.category !== supplyCatFilter) return false;
+      if (!q) return true;
+      return s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q);
+    });
+  }, [supplies, search, supplyCatFilter]);
 
   const filteredMovements = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -644,6 +687,31 @@ export const InventoryView: React.FC = () => {
                       </td>
                       <td className="py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {!isBoss && p.trackStock && (
+                            <button
+                              type="button"
+                              disabled={alertingId === p.id}
+                              onClick={() =>
+                                void handleQuickAlert({
+                                  targetType: 'product',
+                                  targetId: p.id,
+                                  targetName: p.name,
+                                  category: p.category,
+                                  stock: p.stock,
+                                  unit: p.unit,
+                                })
+                              }
+                              title="Avisar al BOSS que se está terminando"
+                              className={`min-h-[32px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                p.stock <= p.minStock
+                                  ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                                  : 'bg-[#FFF5E9] text-[#C8436B] hover:bg-[#FDEEF2]'
+                              }`}
+                            >
+                              <Bell className="w-3 h-3" />
+                              Avisar
+                            </button>
+                          )}
                           {(isBoss || canAdjustInventory) && p.trackStock && (
                             <button
                               onClick={() => {
@@ -685,9 +753,29 @@ export const InventoryView: React.FC = () => {
 
       {/* Supplies Table */}
       {tab === 'insumos' && (
-        <div className="bg-white rounded-3xl border border-[#70452E]/10 p-4 sm:p-5 overflow-x-auto">
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {supplyFilterChips.map((chip) => {
+              const active = supplyCatFilter === chip;
+              return (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setSupplyCatFilter(chip)}
+                  className={`min-h-[34px] px-3 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#55B8AE] border-[#55B8AE] text-white'
+                      : 'bg-white border-[#70452E]/15 text-[#70452E] hover:bg-[#EAF7F5]'
+                  }`}
+                >
+                  {chip}
+                </button>
+              );
+            })}
+          </div>
+          <div className="bg-white rounded-3xl border border-[#70452E]/10 p-4 sm:p-5 overflow-x-auto">
           {filteredSupplies.length === 0 ? (
-            <p className="py-10 text-center text-sm text-[#70452E]/65">No hay insumos registrados.</p>
+            <p className="py-10 text-center text-sm text-[#70452E]/65">No hay insumos registrados en esta categoría.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
@@ -722,6 +810,31 @@ export const InventoryView: React.FC = () => {
                       <td className={`py-3 pr-3 text-xs whitespace-nowrap ${st.cls}`}>{st.label}</td>
                       <td className="py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {!isBoss && (
+                            <button
+                              type="button"
+                              disabled={alertingId === s.id}
+                              onClick={() =>
+                                void handleQuickAlert({
+                                  targetType: 'supply',
+                                  targetId: s.id,
+                                  targetName: s.name,
+                                  category: s.category,
+                                  stock: s.stock,
+                                  unit: s.unit,
+                                })
+                              }
+                              title="Avisar al BOSS que se está terminando"
+                              className={`min-h-[32px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                s.stock <= s.minStock
+                                  ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                                  : 'bg-[#FFF5E9] text-[#C8436B] hover:bg-[#FDEEF2]'
+                              }`}
+                            >
+                              <Bell className="w-3 h-3" />
+                              Avisar
+                            </button>
+                          )}
                           {(isBoss || canAdjustInventory) && (
                             <button
                               onClick={() => {
@@ -758,6 +871,7 @@ export const InventoryView: React.FC = () => {
               </tbody>
             </table>
           )}
+          </div>
         </div>
       )}
 

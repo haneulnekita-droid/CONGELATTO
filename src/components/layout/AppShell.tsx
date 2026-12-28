@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Calculator,
   Clock,
-  Cloud,
   FileBarChart2,
   History,
   Home,
@@ -22,11 +21,9 @@ import {
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useData } from '../../context/DataContext.tsx';
 import { getLimaNowParts } from '../../lib/format.ts';
-import { signInWithGoogle } from '../../lib/firebase.ts';
 import { OFFICIAL_LOGO_URL, type AppSection } from '../../types/index.ts';
 import { OfflineBanner, PWAInstallButton } from '../common/EvidenceComponents.tsx';
 import { ConitoAvatar } from '../common/ConitoGuide.tsx';
-import { useToast } from '../common/Toast.tsx';
 
 interface NavItem {
   id: AppSection;
@@ -61,13 +58,10 @@ export const AppShell: React.FC<Props> = ({
     activeActorColor,
     workerAuthNotice,
     canRegisterExpenses,
-    canRegisterEntries,
     signOutUser,
   } = useAuth();
-  const { alerts, cashSessions, pendingDeletionsCount } = useData();
-  const { showToast } = useToast();
+  const { alerts, cashSessions, pendingDeletionsCount, pendingStockAlertsCount } = useData();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [connectingCloud, setConnectingCloud] = useState(false);
   const [limaClock, setLimaClock] = useState(() => getLimaNowParts().timeStr.slice(0, 5));
 
   useEffect(() => {
@@ -77,7 +71,9 @@ export const AppShell: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  const criticalAlertsCount = alerts.length;
+  const criticalAlertsCount = isBoss
+    ? pendingStockAlertsCount + alerts.length
+    : alerts.filter((a) => a.severity === 'rojo').length;
   const pendingCashCount = isBoss ? cashSessions.filter((c) => c.status === 'pendiente').length : 0;
 
   const allNavItems: NavItem[] = [
@@ -86,8 +82,9 @@ export const AppShell: React.FC<Props> = ({
     { id: 'gastos', label: 'Gastos e insumos', icon: Receipt, visible: isLocalMode || isBoss || canRegisterExpenses },
     { id: 'caja', label: 'Cuadre de caja', icon: Calculator, visible: true, badge: pendingCashCount },
     { id: 'asistencia', label: 'Asistencia', icon: Clock, visible: true },
+    { id: 'alertas', label: 'Alertas de stock', icon: AlertTriangle, visible: true, badge: criticalAlertsCount },
     { id: 'inventario', label: 'Inventario', icon: Package, visible: true },
-    { id: 'ingresos', label: 'Registrar ingresos', icon: PackagePlus, visible: isLocalMode || isBoss || canRegisterEntries },
+    { id: 'ingresos', label: 'Abastecimiento', icon: PackagePlus, visible: isBoss },
     {
       id: 'solicitudes',
       label: 'Solicitudes',
@@ -95,11 +92,10 @@ export const AppShell: React.FC<Props> = ({
       visible: true,
       badge: isBoss ? pendingDeletionsCount : 0,
     },
-    { id: 'alertas', label: 'Alertas', icon: AlertTriangle, visible: isBoss || isLocalMode, badge: criticalAlertsCount },
     { id: 'colaboradores', label: 'Colaboradores', icon: Users, visible: isBoss },
-    { id: 'reportes', label: 'Reportes', icon: FileBarChart2, visible: isBoss || isLocalMode },
-    { id: 'historial', label: 'Historial', icon: History, visible: isBoss || isLocalMode },
-    { id: 'configuracion', label: 'Configuración', icon: Settings, visible: true },
+    { id: 'reportes', label: 'Reportes', icon: FileBarChart2, visible: isBoss },
+    { id: 'historial', label: 'Historial', icon: History, visible: isBoss },
+    { id: 'configuracion', label: 'Configuración', icon: Settings, visible: isBoss },
   ];
   const navItems: NavItem[] = allNavItems.filter((item) => item.visible);
 
@@ -116,18 +112,6 @@ export const AppShell: React.FC<Props> = ({
   const handleSelect = (id: AppSection) => {
     onNavigate(id);
     setDrawerOpen(false);
-  };
-
-  const handleConnectGoogle = async () => {
-    setConnectingCloud(true);
-    try {
-      await signInWithGoogle();
-      showToast('¡Conectado a la nube de CONGELATTO!', 'success');
-    } catch {
-      showToast('No se pudo conectar con Google. Puedes seguir trabajando en modo local.', 'info');
-    } finally {
-      setConnectingCloud(false);
-    }
   };
 
   return (
@@ -271,25 +255,16 @@ export const AppShell: React.FC<Props> = ({
           </div>
         </header>
 
-        {/* Friendly Local Mode Banner */}
+        {/* Friendly Local Mode Banner (no email/Google prompt for collaborators) */}
         {isLocalMode && (
           <div className="bg-[#EAF7F5] border-b border-[#55B8AE]/30 px-4 lg:px-7 py-2 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
             <span className="text-[#1F5650] font-medium">
               {workerAuthNotice || (
                 <>
-                  Guardando en este dispositivo (<strong>modo rápido</strong>). Conecta Google cuando quieras sincronizar varios celulares.
+                  Guardando automáticamente en este dispositivo con tu nombre y DNI. No necesitas correo.
                 </>
               )}
             </span>
-            <button
-              type="button"
-              disabled={connectingCloud}
-              onClick={() => void handleConnectGoogle()}
-              className="min-h-[32px] px-3 rounded-xl bg-white border border-[#55B8AE]/45 text-[#1F5650] font-bold inline-flex items-center gap-1.5 hover:bg-[#55B8AE] hover:text-white transition-colors cursor-pointer"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              {connectingCloud ? 'Conectando...' : 'Conectar Google'}
-            </button>
           </div>
         )}
 
@@ -326,12 +301,15 @@ export const AppShell: React.FC<Props> = ({
         })}
         <button
           onClick={() => setDrawerOpen(true)}
-          className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] cursor-pointer relative ${
             drawerOpen ? 'text-[#D95980]' : 'text-[#70452E]/70'
           }`}
         >
           <Menu className="w-5 h-5" />
           <span className="text-[10px] font-semibold">Más</span>
+          {(criticalAlertsCount > 0 || (isBoss && pendingDeletionsCount > 0)) && (
+            <span className="absolute top-1.5 right-4 w-2 h-2 rounded-full bg-[#D95980]" />
+          )}
         </button>
       </nav>
 

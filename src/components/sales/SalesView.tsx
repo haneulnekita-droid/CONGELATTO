@@ -127,7 +127,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
     return Array.from(set).sort((a, b) => a - b).slice(0, 6);
   }, [cartTotal]);
 
-  const canBypassStock = isBoss || isLocalMode;
+  const canBypassStock = isBoss;
 
   const addToCart = (product: Product) => {
     setError('');
@@ -136,7 +136,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
       const existing = prev.find((l) => l.product.id === product.id);
       const nextQty = (existing?.quantity ?? 0) + 1;
       if (product.trackStock && nextQty > product.stock && !canBypassStock) {
-        setError(`Stock insuficiente para ${product.name} (disponible: ${product.stock} ${product.unit}).`);
+        setError(`Stock insuficiente para ${product.name} (disponible: ${product.stock} ${product.unit}). Avisa al BOSS desde "Alertas de stock".`);
         return prev;
       }
       if (existing) {
@@ -182,7 +182,10 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
   };
 
   const handleConfirmSale = async () => {
-    if (!isLocalMode && (!user || !profile)) return;
+    if (!isLocalMode && (!user || !profile)) {
+      showToast('Tu sesión aún se está preparando. Espera un segundo o vuelve a ingresar con tu nombre y DNI.', 'error');
+      return;
+    }
     setError('');
     if (cart.length === 0) {
       setError('Agrega al menos un producto al carrito.');
@@ -564,7 +567,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
   };
 
   const handleVoidSale = async () => {
-    if (!voidTarget || (!isBoss && !isLocalMode)) return;
+    if (!voidTarget || !isBoss) return;
     if (!voidReason.trim()) {
       showToast('Ingresa el motivo de la anulación.', 'error');
       return;
@@ -691,7 +694,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
             }`}
           >
             <List className="w-4 h-4" />
-            {isBoss || isLocalMode ? 'Ventas registradas' : 'Mis ventas'} ({sales.length})
+            {isBoss ? 'Ventas registradas' : 'Mis ventas'} ({sales.length})
           </button>
         </div>
 
@@ -1191,7 +1194,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
         <div className="bg-white rounded-3xl border border-[#70452E]/10 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-bold text-[#3B261C]">
-              {isBoss || isLocalMode ? 'Historial de ventas' : 'Mis ventas registradas'}
+              {isBoss ? 'Historial de ventas' : 'Mis ventas registradas'}
             </h2>
             <div className="flex items-center gap-2">
               <input
@@ -1274,7 +1277,7 @@ export const SalesView: React.FC<{ onGoToSettings?: () => void }> = ({ onGoToSet
                             ) : (
                               <span className="text-xs font-semibold text-[#16A34A]">Completada</span>
                             )}
-                            {isBoss || isLocalMode ? (
+                            {isBoss ? (
                               <button
                                 onClick={() => {
                                   setVoidTarget(s);

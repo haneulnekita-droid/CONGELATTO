@@ -17,7 +17,7 @@ export const SettingsView: React.FC = () => {
   const { settings, products } = useData();
   const { showToast } = useToast();
 
-  const canEditSettings = isBoss || isLocalMode;
+  const canEditSettings = isBoss;
 
   const [shopName, setShopName] = useState(settings?.shopName || 'CONGELATTO');
   const [cashMode, setCashMode] = useState<'individual' | 'shared'>(settings?.cashMode || 'individual');
@@ -212,8 +212,8 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Cloud Sync Upsell for Local Mode */}
-      {isLocalMode && (
+      {/* Cloud Sync Upsell only for BOSS if ever needed */}
+      {isBoss && isLocalMode && (
         <div className="bg-[#EAF7F5] rounded-3xl border border-[#55B8AE]/45 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-base font-extrabold text-[#1F5650] flex items-center gap-2">
@@ -221,7 +221,6 @@ export const SettingsView: React.FC = () => {
               Sincronización en la nube (Modo BOSS)
             </h3>
             <p className="text-xs text-[#1F5650]/85 mt-1">
-              Ahora estás usando el <strong>Modo Turno Rápido</strong> guardado en este dispositivo.
               Conecta tu cuenta de Google para sincronizar ventas, fotos y reportes entre varios celulares.
             </p>
           </div>

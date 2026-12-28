@@ -54,6 +54,8 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 ];
 
 export const SUPPLY_CATEGORIES = [
+  'Helados por litro',
+  'Toppings',
   'Lácteos',
   'Endulzantes',
   'Frutas',
@@ -457,6 +459,34 @@ export interface AlertItem {
   kind: 'agotado' | 'bajo' | 'proximo_minimo' | 'por_vencer' | 'vencido';
   detail: string;
   expiryDate?: string;
+}
+
+export type StockAlertTargetType = 'product' | 'supply' | 'otro';
+export type StockAlertUrgency = 'bajo' | 'agotado';
+export type StockAlertStatus = 'pendiente' | 'atendida';
+
+export interface StockAlert {
+  id: string;
+  code: string;
+  targetType: StockAlertTargetType;
+  targetId?: string;
+  targetName: string;
+  category?: string;
+  urgency: StockAlertUrgency;
+  currentStock?: number;
+  unit?: string;
+  note?: string;
+  status: StockAlertStatus;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByDni?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedAtStr?: string;
+  dateKey: string;
+  timeStr: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface PendingOfflineAction {

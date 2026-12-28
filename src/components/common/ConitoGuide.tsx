@@ -108,34 +108,34 @@ const SECTION_GUIDES: Record<AppSection, SectionGuide> = {
       'Usa el botón de flecha para anotar mermas, consumo o ajustes con su motivo.',
     ],
     tips: [
-      'Cuando veas un insumo en amarillo, avisa o regístralo para no quedarte sin stock el fin de semana.',
+      'Cuando veas un helado, topping o producto de limpieza en amarillo o rojo, toca "Avisar" para notificar al BOSS.',
       'Las recetas descuentan automáticamente los insumos cada vez que vendes un producto.',
     ],
-    nextAction: { label: 'Registrar ingreso', section: 'ingresos' },
+    nextAction: { label: 'Alertas de stock', section: 'alertas' },
   },
   ingresos: {
-    title: 'Cómo ingresar mercadería',
-    intro: 'Usa esta pantalla cuando llegan compras grandes o entregas de proveedor.',
+    title: 'Abastecimiento (solo BOSS)',
+    intro: 'Registra aquí reposiciones por litro de helado, unidad de paletas o adoquines, toppings y productos de limpieza.',
     steps: [
-      'Elige si ingresan Insumos o Productos terminados.',
-      'Escoge el artículo, la cantidad que llegó y cuánto costó cada uno.',
-      'Opcional: apunta el proveedor, fecha de vencimiento y sube la foto de la boleta.',
-      'Al confirmar, el stock sube y la compra se registra en el historial.',
+      'Filtra rápido por categoría (Helado por litro, Paletas, Adoquines, Toppings o Limpieza).',
+      'Escoge el artículo y escribe la cantidad exacta que llegó (el costo es opcional).',
+      'Opcional: apunta proveedor, vencimiento o adjunta foto de la boleta.',
+      'Al confirmar, el stock sube al instante y se marcan atendidas las alertas pendientes.',
     ],
     tips: [
       'Revisa siempre las fechas de vencimiento antes de guardar en la congeladora.',
-      'Anotar el costo unitario te ayuda a controlar mejor cuánto gana la heladería.',
+      'Si aún no tienes detergente, Poet, limpiavidrios o toppings creados, cárgalos en 1 toque arriba.',
     ],
   },
   alertas: {
-    title: 'Cómo atender alertas',
-    intro: 'Aquí aparecen solo los productos o insumos que necesitan atención pronto.',
+    title: 'Alertas de stock al instante',
+    intro: 'Avisa al BOSS apenas notes que un helado, topping o producto de limpieza se está terminando.',
     steps: [
-      'Revisa primero las alertas rojas (agotados o por vencer).',
-      'Toca "Registrar ingreso" al lado del producto para reponerlo rápido.',
+      'Si eres colaborador, elige el producto o insumo, marca si se termina o ya se agotó y toca "Enviar alerta".',
+      'El BOSS la recibe en tiempo real para abastecerlo por litro, unidad o paquete.',
     ],
     tips: [
-      'Revisar las alertas cada mañana evita decirle "no hay" al cliente.',
+      'Avisar a tiempo evita decirle "no hay" al cliente en hora punta.',
     ],
   },
   colaboradores: {

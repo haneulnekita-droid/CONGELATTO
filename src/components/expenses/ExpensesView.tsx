@@ -41,7 +41,6 @@ export const ExpensesView: React.FC = () => {
     isBoss,
     isLocalMode,
     canRegisterExpenses,
-    canRegisterEntries,
     activeActorId,
     activeActorName,
     activeActorDni,
@@ -70,7 +69,7 @@ export const ExpensesView: React.FC = () => {
   const [requestSubmitting, setRequestSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const canAddStock = (isLocalMode || isBoss || canRegisterEntries) && supplies.length > 0;
+  const canAddStock = isBoss && supplies.length > 0;
   const shouldLinkStock = category === 'Compra de insumos' && linkToSupply && canAddStock;
 
   const filtered = useMemo(() => {
@@ -140,7 +139,10 @@ export const ExpensesView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isLocalMode && (!user || !profile)) return;
+    if (!isLocalMode && (!user || !profile)) {
+      showToast('Tu sesión aún se está preparando. Espera un segundo o vuelve a ingresar con tu nombre y DNI.', 'error');
+      return;
+    }
     const amt = Number.parseFloat(amount || '0');
     if (!concept.trim() || !Number.isFinite(amt) || amt <= 0) {
       showToast('Completa qué compraste o gastaste y un monto mayor a S/ 0.00.', 'error');
@@ -456,7 +458,7 @@ export const ExpensesView: React.FC = () => {
   };
 
   const handleVoid = async () => {
-    if (!voidTarget || (!isBoss && !isLocalMode) || !voidReason.trim()) return;
+    if (!voidTarget || !isBoss || !voidReason.trim()) return;
     try {
       const { dateKey, timeStr } = getLimaNowParts();
       if (isLocalMode) {
@@ -889,7 +891,7 @@ export const ExpensesView: React.FC = () => {
                     <td className="py-3 text-right whitespace-nowrap">
                       {ex.status === 'anulado' ? (
                         <span className="text-xs font-bold text-[#DC2626]">Anulado</span>
-                      ) : isBoss || isLocalMode ? (
+                      ) : isBoss ? (
                         <button
                           onClick={() => {
                             setVoidTarget(ex);

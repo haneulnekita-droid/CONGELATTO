@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { onAuthStateChanged, type User, sendEmailVerification } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
@@ -56,7 +56,7 @@ function buildWorkerProfile(ws: WorkerSession): UserProfile {
     role: 'collaborator',
     active: ws.active,
     canRegisterExpenses: true,
-    canRegisterEntries: true,
+    canRegisterEntries: false,
     canAdjustInventory: false,
     canViewOwnSalesOnly: true,
     canOpenCloseCash: true,
@@ -109,6 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [workerSession, setWorkerSession] = useState<WorkerSession | null>(null);
   const [workerAuthNotice, setWorkerAuthNotice] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const creatingWorkerRef = useRef(false);
 
   const [recentWorkers, setRecentWorkers] = useState<DailyWorker[]>(() =>
     readJson<DailyWorker[]>(RECENT_WORKERS_KEY, []),
@@ -241,6 +242,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const today = getLimaNowParts().dateKey;
       setWorkerAuthNotice(null);
 
+      creatingWorkerRef.current = true;
       try {
         const fbUser =
           auth.currentUser && auth.currentUser.isAnonymous
@@ -318,6 +320,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         enterQuickShift(cleanName, worker.color, worker.flavorName, cleanDni);
         return { mode: 'local', reason: 'network_or_config' };
+      } finally {
+        creatingWorkerRef.current = false;
       }
     },
     [persistDailyWorker, enterQuickShift],
@@ -471,6 +475,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // ignore
           }
         }
+        if (fbUser.isAnonymous && creatingWorkerRef.current) {
+          setAuthReady(true);
+          return;
+        }
         try {
           await loadOrCreateProfile(fbUser);
         } catch (err) {
@@ -528,7 +536,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const activeActorId = useMemo(() => {
     if (isLocalMode && dailyWorker) return dailyWorker.id;
-    return user?.uid || dailyWorker?.id || 'local';
+    if (user?.uid) return user.uid;
+    return dailyWorker?.id || 'local';
   }, [isLocalMode, dailyWorker, user?.uid]);
 
   const activeActorName = useMemo(() => {
@@ -569,9 +578,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     canRegisterExpenses:
       isLocalMode || isBoss || isWorkerSession || (!!profile?.active && profile?.canRegisterExpenses !== false),
     canRegisterEntries:
-      isLocalMode || isBoss || isWorkerSession || (!!profile?.active && !!profile?.canRegisterEntries),
+      isBoss || (!!profile?.active && !!profile?.canRegisterEntries),
     canAdjustInventory:
-      isLocalMode || isBoss || (!!profile?.active && !!profile?.canAdjustInventory),
+      isBoss || (!!profile?.active && !!profile?.canAdjustInventory),
     canOpenCloseCash:
       isLocalMode || isBoss || isWorkerSession || (!!profile?.active && profile?.canOpenCloseCash !== false),
     setDailyWorkerByName,

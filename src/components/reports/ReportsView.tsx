@@ -351,7 +351,7 @@ export const ReportsView: React.FC = () => {
     };
   }, [filtered]);
 
-  if (!isBoss && !isLocalMode) {
+  if (!isBoss) {
     return (
       <div className="bg-white rounded-3xl border border-[#70452E]/10 p-10 text-center text-sm text-[#70452E]">
         Acceso exclusivo para el administrador BOSS.

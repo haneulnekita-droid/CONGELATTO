@@ -31,7 +31,10 @@ export const AttendanceView: React.FC = () => {
 
   const handleCapture = async (input: string | File) => {
     if (!camAction) return;
-    if (!isLocalMode && (!user || !profile)) return;
+    if (!isLocalMode && (!user || !profile)) {
+      showToast('Tu sesión aún se está preparando. Espera un segundo o vuelve a ingresar con tu nombre y DNI.', 'error');
+      return;
+    }
     const action = camAction;
     setCamAction(null);
     setSubmitting(true);
@@ -276,7 +279,7 @@ export const AttendanceView: React.FC = () => {
         <div className="flex items-center gap-2 mb-4">
           <Clock className="w-5 h-5 text-[#A77AB4]" />
           <h3 className="text-base font-bold text-[#3B261C]">
-            {isBoss || isLocalMode ? 'Historial de asistencias del equipo' : 'Mi historial de asistencia'} ({attendance.length})
+            {isBoss ? 'Historial de asistencias del equipo' : 'Mi historial de asistencia'} ({attendance.length})
           </h3>
         </div>
         {attendance.length === 0 ? (

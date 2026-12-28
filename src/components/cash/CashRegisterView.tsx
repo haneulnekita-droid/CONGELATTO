@@ -64,11 +64,14 @@ export const CashRegisterView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const canReviewCash = isBoss || isLocalMode;
+  const canReviewCash = isBoss;
 
   const handleOpenCash = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isLocalMode && (!user || !profile)) return;
+    if (!isLocalMode && (!user || !profile)) {
+      showToast('Tu sesión aún se está preparando. Espera un segundo o vuelve a ingresar con tu nombre y DNI.', 'error');
+      return;
+    }
     const amt = Number.parseFloat(openingAmount || '0');
     if (!Number.isFinite(amt) || amt < 0) {
       showToast('Ingresa un monto inicial válido.', 'error');
@@ -124,7 +127,7 @@ export const CashRegisterView: React.FC = () => {
         code,
         mode,
         dateKey,
-        collaboratorUid: activeActorId,
+        collaboratorUid: user.uid,
         collaboratorName: activeActorName,
         openedByUid: user.uid,
         openedByName: activeActorName,
@@ -161,7 +164,10 @@ export const CashRegisterView: React.FC = () => {
 
   const handleRegisterWithdrawal = async () => {
     if (!activeCashSession) return;
-    if (!isLocalMode && (!user || !profile)) return;
+    if (!isLocalMode && (!user || !profile)) {
+      showToast('Tu sesión aún se está preparando. Espera un segundo o vuelve a ingresar con tu nombre y DNI.', 'error');
+      return;
+    }
     const amt = Number.parseFloat(withdrawalAmt || '0');
     if (!Number.isFinite(amt) || amt <= 0) {
       showToast('Ingresa un monto válido para retiro.', 'error');
@@ -245,7 +251,10 @@ export const CashRegisterView: React.FC = () => {
   const handleCloseCash = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCashSession) return;
-    if (!isLocalMode && (!user || !profile)) return;
+    if (!isLocalMode && (!user || !profile)) {
+      showToast('Tu sesión aún se está preparando. Espera un segundo o vuelve a ingresar con tu nombre y DNI.', 'error');
+      return;
+    }
     if (!hasCounted || countedNum < 0) {
       showToast('Ingresa cuánto dinero tienes físicamente en caja.', 'error');
       return;

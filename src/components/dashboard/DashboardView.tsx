@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Bell,
   Calculator,
   Camera,
   CheckCircle2,
@@ -51,7 +52,6 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
     activeActorName,
     activeActorColor,
     canRegisterExpenses,
-    canRegisterEntries,
   } = useAuth();
   const {
     products,
@@ -63,6 +63,7 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
     cashSessions,
     workerSessions,
     pendingDeletionsCount,
+    pendingStockAlertsCount,
     alerts,
     activeCashSession,
     todayAttendance,
@@ -493,8 +494,8 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
           );
         })()}
 
-        {/* One-click official menu loader when empty in Local Mode */}
-        {isLocalMode && products.length === 0 && (
+        {/* One-click official menu loader (BOSS only) */}
+        {isBoss && isLocalMode && products.length === 0 && (
           <div className="bg-[#FFF5E9] rounded-3xl border border-[#F27D9E]/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-extrabold text-[#3B261C]">
@@ -593,44 +594,49 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
             <div className="text-xs opacity-85 mt-1">Marcar entrada o salida con tu selfie</div>
           </button>
 
-          {canRegisterEntries && (
-            <button
-              onClick={() => onNavigate('ingresos')}
-              className="card-pop bg-white border-2 border-[#55B8AE]/30 rounded-3xl p-6 text-left hover:bg-[#379187] hover:text-white group cursor-pointer"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#EAF7F5] text-[#379187] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
-                <PackagePlus className="w-6 h-6" />
-              </div>
-              <div className="text-lg font-extrabold">Registrar ingresos</div>
-              <div className="text-xs opacity-85 mt-1">Aumentar stock con foto de boleta</div>
-            </button>
-          )}
+          <button
+            onClick={() => onNavigate('alertas')}
+            className={`card-pop rounded-3xl p-6 text-left group cursor-pointer border-2 ${
+              alerts.some((a) => a.severity === 'rojo')
+                ? 'bg-[#FEF2F2] border-[#DC2626]/45 hover:bg-[#DC2626] hover:text-white'
+                : 'bg-[#FFFBEB] border-[#D97706]/35 hover:bg-[#D97706] hover:text-white'
+            }`}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-white text-[#DC2626] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
+              <Bell className="w-6 h-6" />
+            </div>
+            <div className="text-lg font-extrabold flex items-center gap-2">
+              <span>Avisar stock bajo</span>
+              {alerts.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[#DC2626] text-white text-xs font-mono">
+                  {alerts.length}
+                </span>
+              )}
+            </div>
+            <div className="text-xs opacity-85 mt-1">Comunica al BOSS si falta helado, toppings o limpieza</div>
+          </button>
 
-          {isLocalMode && (
-            <button
-              onClick={() => onNavigate('inventario')}
-              className="card-pop bg-white border-2 border-[#70452E]/15 rounded-3xl p-6 text-left hover:bg-[#3B261C] hover:text-white group cursor-pointer"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#FFF5E9] text-[#70452E] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
-                <Package className="w-6 h-6" />
-              </div>
-              <div className="text-lg font-extrabold">Inventario y menú</div>
-              <div className="text-xs opacity-85 mt-1">Productos, precios e insumos</div>
-            </button>
-          )}
+          <button
+            onClick={() => onNavigate('inventario')}
+            className="card-pop bg-white border-2 border-[#70452E]/15 rounded-3xl p-6 text-left hover:bg-[#3B261C] hover:text-white group cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF5E9] text-[#70452E] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
+              <Package className="w-6 h-6" />
+            </div>
+            <div className="text-lg font-extrabold">Ver inventario</div>
+            <div className="text-xs opacity-85 mt-1">Consulta stock disponible y avisa al instante</div>
+          </button>
 
-          {isLocalMode && (
-            <button
-              onClick={() => onNavigate('reportes')}
-              className="card-pop bg-white border-2 border-[#F27D9E]/25 rounded-3xl p-6 text-left hover:bg-[#C8436B] hover:text-white group cursor-pointer"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#FDEEF2] text-[#C8436B] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
-                <FileSpreadsheet className="w-6 h-6" />
-              </div>
-              <div className="text-lg font-extrabold">Reportes Excel / PDF</div>
-              <div className="text-xs opacity-85 mt-1">8 hojas con fotos y por colaborador</div>
-            </button>
-          )}
+          <button
+            onClick={() => onNavigate('solicitudes')}
+            className="card-pop bg-white border-2 border-[#F27D9E]/25 rounded-3xl p-6 text-left hover:bg-[#C8436B] hover:text-white group cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FDEEF2] text-[#C8436B] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="text-lg font-extrabold">Mis solicitudes</div>
+            <div className="text-xs opacity-85 mt-1">Pedir corrección o eliminación al BOSS</div>
+          </button>
         </div>
       </div>
     );
@@ -676,7 +682,7 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
   ];
 
   const hasPendingActions =
-    pendingDeletionsCount > 0 || metrics.pendingCash > 0 || alerts.length > 0;
+    pendingStockAlertsCount > 0 || pendingDeletionsCount > 0 || metrics.pendingCash > 0 || alerts.length > 0;
 
   return (
     <div className="space-y-5">
@@ -743,7 +749,25 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
 
       {/* Big Clear Pending Actions Strip */}
       {hasPendingActions && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          {pendingStockAlertsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('alertas')}
+              className="text-left bg-[#FEF2F2] border-2 border-[#DC2626]/40 rounded-2xl p-4 flex items-center justify-between gap-3 hover:bg-[#FEE2E2]/80 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Bell className="w-5 h-5 text-[#DC2626] shrink-0" />
+                <div>
+                  <div className="text-sm font-extrabold text-[#991B1B]">
+                    {pendingStockAlertsCount} aviso(s) del equipo
+                  </div>
+                  <div className="text-xs text-[#991B1B]/80">Se está terminando / agotado</div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#991B1B] shrink-0" />
+            </button>
+          )}
           {pendingDeletionsCount > 0 && (
             <button
               type="button"

@@ -52,7 +52,26 @@ export const INITIAL_SUPPLIES: SeedSupply[] = [
   { id: 'sup_conos', name: 'Conos crocantes', category: 'Envases y Descartables', stock: 100, unit: 'unidades', minStock: 30, purchaseCost: 0.2, supplier: 'Conos del Sur' },
   { id: 'sup_palitos', name: 'Palitos de paleta', category: 'Envases y Descartables', stock: 250, unit: 'unidades', minStock: 50, purchaseCost: 0.04, supplier: 'Envases Lima' },
   { id: 'sup_cucharitas', name: 'Cucharitas descartables', category: 'Envases y Descartables', stock: 180, unit: 'unidades', minStock: 40, purchaseCost: 0.05, supplier: 'Plásticos Lima' },
+  { id: 'sup_helado_vainilla_lt', name: 'Helado por litro - Vainilla', category: 'Helados por litro', stock: 10, unit: 'litros', minStock: 3, purchaseCost: 18.0, supplier: 'Producción / Proveedor' },
+  { id: 'sup_helado_fresa_lt', name: 'Helado por litro - Fresa', category: 'Helados por litro', stock: 10, unit: 'litros', minStock: 3, purchaseCost: 18.0, supplier: 'Producción / Proveedor' },
+  { id: 'sup_helado_choco_lt', name: 'Helado por litro - Chocolate', category: 'Helados por litro', stock: 10, unit: 'litros', minStock: 3, purchaseCost: 19.0, supplier: 'Producción / Proveedor' },
+  { id: 'sup_topping_chispas', name: 'Chispas de chocolate', category: 'Toppings', stock: 1000, unit: 'gramos', minStock: 250, purchaseCost: 0.03, supplier: 'Repostería sur' },
+  { id: 'sup_topping_grageas', name: 'Grageas de colores', category: 'Toppings', stock: 1000, unit: 'gramos', minStock: 250, purchaseCost: 0.025, supplier: 'Repostería sur' },
+  { id: 'sup_topping_fudge', name: 'Fudge / Salsa de chocolate', category: 'Toppings', stock: 2, unit: 'litros', minStock: 0.5, purchaseCost: 22.0, supplier: 'Repostería sur' },
+  { id: 'sup_topping_oreo', name: 'Oreo triturado', category: 'Toppings', stock: 800, unit: 'gramos', minStock: 200, purchaseCost: 0.04, supplier: 'Distribuidora local' },
+  { id: 'sup_limp_detergente', name: 'Detergente', category: 'Limpieza', stock: 2, unit: 'kg', minStock: 0.5, purchaseCost: 12.0, supplier: 'Mercado central' },
+  { id: 'sup_limp_poet', name: 'Poet / Desinfectante aromático', category: 'Limpieza', stock: 2, unit: 'litros', minStock: 0.5, purchaseCost: 9.5, supplier: 'Mercado central' },
+  { id: 'sup_limp_vidrios', name: 'Limpiavidrios', category: 'Limpieza', stock: 1, unit: 'litros', minStock: 0.3, purchaseCost: 8.5, supplier: 'Mercado central' },
+  { id: 'sup_limp_lejia', name: 'Lejía', category: 'Limpieza', stock: 2, unit: 'litros', minStock: 0.5, purchaseCost: 5.0, supplier: 'Mercado central' },
+  { id: 'sup_limp_lavavajillas', name: 'Lavavajillas líquido', category: 'Limpieza', stock: 1, unit: 'litros', minStock: 0.3, purchaseCost: 10.5, supplier: 'Mercado central' },
+  { id: 'sup_limp_panos', name: 'Paños de limpieza', category: 'Limpieza', stock: 6, unit: 'unidades', minStock: 2, purchaseCost: 2.5, supplier: 'Mercado central' },
+  { id: 'sup_limp_guantes', name: 'Guantes descartables', category: 'Limpieza', stock: 2, unit: 'paquetes', minStock: 1, purchaseCost: 15.0, supplier: 'Botica / Distribuidora' },
+  { id: 'sup_limp_papel', name: 'Papel toalla', category: 'Limpieza', stock: 4, unit: 'paquetes', minStock: 1, purchaseCost: 7.0, supplier: 'Mercado central' },
 ];
+
+export const PRESET_EXTRA_SUPPLIES: SeedSupply[] = INITIAL_SUPPLIES.filter((s) =>
+  ['Helados por litro', 'Toppings', 'Limpieza'].includes(s.category),
+);
 
 /**
  * Explicit user-triggered initializer (only callable by BOSS).

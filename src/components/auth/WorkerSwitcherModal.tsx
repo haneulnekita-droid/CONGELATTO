@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, UserPlus, X } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext.tsx';
+import { cleanDniInput, useAuth } from '../../context/AuthContext.tsx';
 import { WORKER_COLORS } from '../../types/index.ts';
 import { getLimaNowParts, formatLimaDisplayDate } from '../../lib/format.ts';
 
@@ -13,6 +13,7 @@ interface Props {
 export const WorkerSwitcherModal: React.FC<Props> = ({ open, onClose, onSwitched }) => {
   const { activeActorName, recentWorkers, setDailyWorkerByName } = useAuth();
   const [nameInput, setNameInput] = useState('');
+  const [dniInput, setDniInput] = useState('');
   const [selectedColor, setSelectedColor] = useState(WORKER_COLORS[0]);
   const [error, setError] = useState('');
 
@@ -20,8 +21,8 @@ export const WorkerSwitcherModal: React.FC<Props> = ({ open, onClose, onSwitched
 
   const today = formatLimaDisplayDate(getLimaNowParts().dateKey);
 
-  const handleSelectExisting = (name: string, color: string, flavorName: string) => {
-    setDailyWorkerByName(name, color, flavorName);
+  const handleSelectExisting = (name: string, color: string, flavorName: string, dni?: string) => {
+    setDailyWorkerByName(name, color, flavorName, dni);
     onSwitched?.(name);
     onClose();
   };
@@ -29,12 +30,18 @@ export const WorkerSwitcherModal: React.FC<Props> = ({ open, onClose, onSwitched
   const handleAddNew = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = nameInput.trim();
+    const cleanDni = cleanDniInput(dniInput);
     if (clean.length < 2) {
       setError('Escribe al menos 2 letras para tu nombre.');
       return;
     }
-    setDailyWorkerByName(clean, selectedColor.hex, selectedColor.flavorName);
+    if (cleanDni.length > 0 && cleanDni.length !== 8) {
+      setError('Si escribes tu DNI, debe tener 8 dígitos numéricos.');
+      return;
+    }
+    setDailyWorkerByName(clean, selectedColor.hex, selectedColor.flavorName, cleanDni || undefined);
     setNameInput('');
+    setDniInput('');
     setError('');
     onSwitched?.(clean);
     onClose();
@@ -81,7 +88,7 @@ export const WorkerSwitcherModal: React.FC<Props> = ({ open, onClose, onSwitched
                     <button
                       key={w.id}
                       type="button"
-                      onClick={() => handleSelectExisting(w.name, w.color, w.flavorName)}
+                      onClick={() => handleSelectExisting(w.name, w.color, w.flavorName, w.dni)}
                       className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
                         isCurrent
                           ? 'bg-[#FDEEF2] border-[#F27D9E] ring-2 ring-[#F27D9E]/20'
@@ -102,6 +109,8 @@ export const WorkerSwitcherModal: React.FC<Props> = ({ open, onClose, onSwitched
                               <Check className="w-3 h-3 text-[#D95980]" />
                               <span>Activo</span>
                             </>
+                          ) : w.dni ? (
+                            <span className="font-mono">DNI {w.dni}</span>
                           ) : (
                             <span>Sabor {w.flavorName}</span>
                           )}
@@ -138,6 +147,19 @@ export const WorkerSwitcherModal: React.FC<Props> = ({ open, onClose, onSwitched
                 className="flex-1 min-h-[48px] px-4 rounded-2xl border border-[#70452E]/20 bg-[#FFF9F2] text-sm font-semibold text-[#3B261C] focus:outline-none focus:ring-2 focus:ring-[#F27D9E]/40 focus:border-[#F27D9E]"
               />
             </div>
+
+            <input
+              type="text"
+              inputMode="numeric"
+              value={dniInput}
+              onChange={(e) => {
+                setDniInput(cleanDniInput(e.target.value));
+                setError('');
+              }}
+              placeholder="DNI de 8 dígitos (recomendado)"
+              maxLength={8}
+              className="w-full min-h-[44px] px-4 rounded-2xl border border-[#70452E]/20 bg-[#FFF9F2] text-sm font-mono font-semibold text-[#3B261C] focus:outline-none focus:ring-2 focus:ring-[#55B8AE]/40 focus:border-[#55B8AE]"
+            />
 
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-[#70452E]/70">

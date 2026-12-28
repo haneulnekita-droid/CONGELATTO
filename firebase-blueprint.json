@@ -370,6 +370,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "targetCollection", "targetId", "targetCode", "targetSummary", "targetAmount", "reason", "requestedByUid", "requestedByName", "status", "dateKey", "timeStr", "createdAt", "updatedAt"]
+    },
+    "StockAlert": {
+      "title": "StockAlert",
+      "description": "Alerta de stock bajo o agotado enviada en vivo por el colaborador al BOSS.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "targetType": { "type": "string", "enum": ["product", "supply", "otro"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "urgency": { "type": "string", "enum": ["bajo", "agotado"] },
+        "currentStock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "note": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pendiente", "atendida"] },
+        "reportedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reportedByDni": { "type": "string", "maxLength": 8 },
+        "resolvedByUid": { "type": "string", "maxLength": 128 },
+        "resolvedByName": { "type": "string", "maxLength": 100 },
+        "resolvedAtStr": { "type": "string", "maxLength": 40 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "timeStr": { "type": "string", "maxLength": 12 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "targetType", "targetName", "urgency", "status", "reportedByUid", "reportedByName", "dateKey", "timeStr", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -387,6 +415,7 @@
     "/cash_sessions/{sessionId}": { "schema": { "$ref": "#/entities/CashSession" }, "description": "Cajas y cuadres diarios." },
     "/attendance/{attendanceId}": { "schema": { "$ref": "#/entities/Attendance" }, "description": "Asistencia diaria con fotografía." },
     "/deletion_requests/{requestId}": { "schema": { "$ref": "#/entities/DeletionRequest" }, "description": "Solicitudes de eliminación/anulación autorizadas por el BOSS." },
+    "/stock_alerts/{alertId}": { "schema": { "$ref": "#/entities/StockAlert" }, "description": "Alertas de stock bajo/agotado enviadas por colaboradores al BOSS." },
     "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Auditoría inmutable." },
     "/media/{mediaId}": { "schema": { "$ref": "#/entities/MediaBlob" }, "description": "Almacenamiento de respaldo de fotografías comprimidas." }
   }
