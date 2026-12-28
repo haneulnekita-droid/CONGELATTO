@@ -138,6 +138,18 @@ const SECTION_GUIDES: Record<AppSection, SectionGuide> = {
       'Avisar a tiempo evita decirle "no hay" al cliente en hora punta.',
     ],
   },
+  limpieza: {
+    title: 'Apartado de limpieza',
+    intro: 'Aquí están separados todos los productos de limpieza (Detergente, Poet, limpiavidrios, lejía y más).',
+    steps: [
+      'Colaborador: revisa qué falta y toca "Avisar que se está terminando" para alertar al BOSS en un segundo.',
+      'BOSS: carga la lista base, agrega nuevos artículos, descuenta uso o toca "Abastecer".',
+    ],
+    tips: [
+      'Así el inventario de helados y toppings siempre queda limpio y fácil de revisar.',
+    ],
+    nextAction: { label: 'Alertas de stock', section: 'alertas' },
+  },
   colaboradores: {
     title: 'Cómo organizar al equipo',
     intro: 'Administra los permisos de tus colaboradores desde un solo lugar.',

@@ -308,7 +308,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           msg.includes('admin-restricted-operation')
         ) {
           setWorkerAuthNotice(
-            'Modo local activo: para guardar automático en la nube con DNI, activa "Anonymous" en Firebase Auth.',
+            'Guardando en este dispositivo con tu nombre y DNI. No necesitas hacer nada más.',
           );
           enterQuickShift(cleanName, worker.color, worker.flavorName, cleanDni);
           return { mode: 'local', reason: 'anonymous_disabled' };
@@ -441,7 +441,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             displayName: (fbUser.displayName || fbUser.email?.split('@')[0] || 'Colaborador').slice(0, 100),
             role: isBootstrapBoss ? ('boss' as const) : ('collaborator' as const),
             active: true,
-            canRegisterExpenses: true,
+            canRegisterExpenses: isBootstrapBoss,
             canRegisterEntries: isBootstrapBoss,
             canAdjustInventory: isBootstrapBoss,
             canViewOwnSalesOnly: !isBootstrapBoss,

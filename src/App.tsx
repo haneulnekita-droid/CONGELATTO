@@ -9,6 +9,7 @@ import { AppShell } from './components/layout/AppShell.tsx';
 import { DashboardView } from './components/dashboard/DashboardView.tsx';
 import { SalesView } from './components/sales/SalesView.tsx';
 import { InventoryView } from './components/inventory/InventoryView.tsx';
+import { CleaningView } from './components/cleaning/CleaningView.tsx';
 import { StockEntriesView } from './components/inventory/StockEntriesView.tsx';
 import { AlertsView } from './components/alerts/AlertsView.tsx';
 import { ExpensesView } from './components/expenses/ExpensesView.tsx';
@@ -129,7 +130,15 @@ const AppContent: React.FC = () => {
         {section === 'ventas' && (
           <SalesView onGoToSettings={() => setSection('configuracion')} />
         )}
-        {section === 'inventario' && <InventoryView />}
+        {section === 'inventario' && <InventoryView onOpenCleaning={() => setSection('limpieza')} />}
+        {section === 'limpieza' && (
+          <CleaningView
+            onRegisterEntry={(targetType, targetId) => {
+              setEntryPreselect({ targetType, targetId });
+              setSection('ingresos');
+            }}
+          />
+        )}
         {section === 'ingresos' && (
           <StockEntriesView
             preselect={entryPreselect}

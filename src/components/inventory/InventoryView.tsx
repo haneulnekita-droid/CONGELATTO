@@ -54,7 +54,11 @@ function stockBadge(stock: number, minStock: number, track = true) {
   return { label: 'Suficiente (Verde)', cls: 'text-[#15803D] font-semibold' };
 }
 
-export const InventoryView: React.FC = () => {
+interface InventoryViewProps {
+  onOpenCleaning?: () => void;
+}
+
+export const InventoryView: React.FC<InventoryViewProps> = ({ onOpenCleaning }) => {
   const { user, profile, isBoss, isLocalMode, activeActorId, activeActorName, activeActorDni, canAdjustInventory } = useAuth();
   const { products, supplies, recipes, movements } = useData();
   const { showToast } = useToast();
@@ -541,20 +545,27 @@ export const InventoryView: React.FC = () => {
     }
   };
 
+  const nonCleaningSupplies = useMemo(
+    () => supplies.filter((s) => s.category !== 'Limpieza'),
+    [supplies],
+  );
+
   const supplyFilterChips = useMemo(() => {
-    const base = ['Todos', 'Helados por litro', 'Toppings', 'Limpieza', 'Envases y Descartables'];
-    const extras = Array.from(new Set(supplies.map((s) => s.category))).filter((c) => !base.includes(c));
+    const base = ['Todos', 'Helados por litro', 'Toppings', 'Envases y Descartables'];
+    const extras = Array.from(new Set(nonCleaningSupplies.map((s) => s.category))).filter(
+      (c) => !base.includes(c),
+    );
     return [...base, ...extras];
-  }, [supplies]);
+  }, [nonCleaningSupplies]);
 
   const filteredSupplies = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return supplies.filter((s) => {
+    return nonCleaningSupplies.filter((s) => {
       if (supplyCatFilter !== 'Todos' && s.category !== supplyCatFilter) return false;
       if (!q) return true;
       return s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q);
     });
-  }, [supplies, search, supplyCatFilter]);
+  }, [nonCleaningSupplies, search, supplyCatFilter]);
 
   const filteredMovements = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -574,7 +585,7 @@ export const InventoryView: React.FC = () => {
         <div className="flex flex-wrap gap-1 p-1 bg-white rounded-2xl border border-[#70452E]/10">
           {[
             { id: 'productos', label: `Productos (${products.length})`, icon: Package },
-            { id: 'insumos', label: `Insumos (${supplies.length})`, icon: Wheat },
+            { id: 'insumos', label: `Insumos (${nonCleaningSupplies.length})`, icon: Wheat },
             { id: 'recetas', label: `Recetas (${recipes.length})`, icon: Utensils },
             { id: 'movimientos', label: 'Movimientos', icon: History },
           ].map((t) => {
@@ -772,6 +783,15 @@ export const InventoryView: React.FC = () => {
                 </button>
               );
             })}
+            {onOpenCleaning && (
+              <button
+                type="button"
+                onClick={onOpenCleaning}
+                className="min-h-[34px] px-3 rounded-full text-xs font-bold border border-[#F27D9E]/40 bg-[#FDEEF2] text-[#C8436B] hover:bg-[#F27D9E] hover:text-white transition-colors cursor-pointer ml-auto"
+              >
+                Ver Limpieza →
+              </button>
+            )}
           </div>
           <div className="bg-white rounded-3xl border border-[#70452E]/10 p-4 sm:p-5 overflow-x-auto">
           {filteredSupplies.length === 0 ? (

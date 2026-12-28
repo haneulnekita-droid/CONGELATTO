@@ -15,6 +15,7 @@ import {
   Settings,
   ShieldAlert,
   ShoppingBag,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -60,7 +61,7 @@ export const AppShell: React.FC<Props> = ({
     canRegisterExpenses,
     signOutUser,
   } = useAuth();
-  const { alerts, cashSessions, pendingDeletionsCount, pendingStockAlertsCount } = useData();
+  const { alerts, supplies, cashSessions, pendingDeletionsCount, pendingStockAlertsCount } = useData();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [limaClock, setLimaClock] = useState(() => getLimaNowParts().timeStr.slice(0, 5));
 
@@ -74,6 +75,9 @@ export const AppShell: React.FC<Props> = ({
   const criticalAlertsCount = isBoss
     ? pendingStockAlertsCount + alerts.length
     : alerts.filter((a) => a.severity === 'rojo').length;
+  const lowCleaningCount = supplies.filter(
+    (s) => s.active && s.category === 'Limpieza' && s.stock <= Math.ceil(s.minStock * 1.35),
+  ).length;
   const pendingCashCount = isBoss ? cashSessions.filter((c) => c.status === 'pendiente').length : 0;
 
   const allNavItems: NavItem[] = [
@@ -84,6 +88,7 @@ export const AppShell: React.FC<Props> = ({
     { id: 'asistencia', label: 'Asistencia', icon: Clock, visible: true },
     { id: 'alertas', label: 'Alertas de stock', icon: AlertTriangle, visible: true, badge: criticalAlertsCount },
     { id: 'inventario', label: 'Inventario', icon: Package, visible: true },
+    { id: 'limpieza', label: 'Limpieza', icon: Sparkles, visible: true, badge: lowCleaningCount },
     { id: 'ingresos', label: 'Abastecimiento', icon: PackagePlus, visible: isBoss },
     {
       id: 'solicitudes',

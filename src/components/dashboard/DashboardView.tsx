@@ -628,6 +628,17 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
           </button>
 
           <button
+            onClick={() => onNavigate('limpieza')}
+            className="card-pop bg-[#EAF7F5] border-2 border-[#55B8AE]/35 rounded-3xl p-6 text-left hover:bg-[#379187] hover:text-white group cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-white text-[#379187] flex items-center justify-center mb-3 shadow-xs animate-wiggle-soft">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <div className="text-lg font-extrabold">Limpieza</div>
+            <div className="text-xs opacity-85 mt-1">Detergente, Poet, limpiavidrios y avisos</div>
+          </button>
+
+          <button
             onClick={() => onNavigate('solicitudes')}
             className="card-pop bg-white border-2 border-[#F27D9E]/25 rounded-3xl p-6 text-left hover:bg-[#C8436B] hover:text-white group cursor-pointer"
           >

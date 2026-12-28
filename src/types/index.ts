@@ -94,6 +94,7 @@ export type AppSection =
   | 'inicio'
   | 'ventas'
   | 'inventario'
+  | 'limpieza'
   | 'ingresos'
   | 'alertas'
   | 'gastos'
